@@ -65,7 +65,7 @@ render() {  # voice file -> 0 when a WAV of sound came back
 # one id per line: a voice name may hold spaces
 while IFS= read -r v; do
     render "$v" "$out/$v.wav"; ok $? "render $v"
-done < <(echo "$voices" | python -c "import sys, json; print('\n'.join(x['voice_id'] for x in json.load(sys.stdin)))")
+done < <(echo "$voices" | python -c "import sys, json; print('\n'.join(x['voice_id'] for x in json.load(sys.stdin)))" | tr -d '\r')  # Python on Windows ends lines with CR LF
 
 if [ "$model" = 1.5B ]; then
     first=$(ls "$dir/voices/"*.wav | head -n 1)
