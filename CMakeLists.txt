@@ -1,7 +1,7 @@
 # SillyTavern-External-VibeVoice: st-vibevoice-server, a VibeVoice voice
 # server for SillyTavern. vibevoice.cpp (pinned commit, its ggml submodule,
 # libsoxr fetched by it), cpp-httplib and nlohmann/json (through vibevoice.cpp)
-# come in by FetchContent. Every program and library lands in build/bin.
+# come in by FetchContent, doctest too with STVV_BUILD_TESTS. Every program and library lands in build/bin.
 #
 #   cmake -B build [-DVIBEVOICE_GGML_CUDA=ON] [-DSTVV_BUILD_TESTS=ON]
 #   cmake --build build -j 4
