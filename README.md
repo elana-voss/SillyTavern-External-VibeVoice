@@ -29,8 +29,9 @@ voices in a dropdown and adds new voices from a WAV file.
    `http://127.0.0.1:8095` on this computer, `http://<this computer's
    address>:8095` from other devices on your home network, such as a phone.
 5. Install the extension in SillyTavern (Extensions, Install extension) from
-   `https://github.com/elana-voss/SillyTavern-Extension-VibeVoice`, then set
-   its Server address to `http://127.0.0.1:8095`.
+   `https://github.com/elana-voss/SillyTavern-Extension-VibeVoice` (published
+   with the extension, in preparation), then set its Server address to
+   `http://127.0.0.1:8095`.
 
 Options after the script name go to the server, for example
 `start.bat --port 9000`. The server answers any device that can reach the
@@ -83,7 +84,8 @@ its name holds only ASCII letters, digits, spaces, `-` and `_`.
 ## HTTP API
 
 Every answer allows any browser origin (CORS `*`, `OPTIONS` answered with
-204). Errors are JSON `{"error": "..."}` with status 400, 404, 409 or 500.
+204). Errors are JSON `{"error": "..."}` with status 400, 404, 409, 413 (a request over 64 MB),
+500 or 503.
 
 | Request | Answer |
 |---|---|
@@ -92,7 +94,9 @@ Every answer allows any browser origin (CORS `*`, `OPTIONS` answered with
 | `POST /render`, JSON `{"text": "...", "voice": "<voice_id>"}` | `audio/wav` |
 | `POST /voices`, multipart form: field `name`, file `file` (WAV) | 201 `{"name": "...", "voice_id": "..."}` |
 
-One render runs at a time; others wait. Adding a voice answers 400 under the
+One render runs at a time; up to three more wait, and a render beyond
+those is answered 503 (busy, try again later). A text holding a NUL
+character is answered 400. Adding a voice answers 400 under the
 0.5B, for a bad name, a file that is not a WAV, holds no sound or is over
 60 seconds, and 409 when the name exists. Example:
 
@@ -110,14 +114,15 @@ cpp-httplib and nlohmann/json are fetched by CMake.
 
 ```
 cmake -B build -DVIBEVOICE_GGML_CUDA=ON
-cmake --build build -j 4
-cmake --install build --prefix <folder>
+cmake --build build -j 4 --config Release
+cmake --install build --config Release --prefix <folder>
 ```
 
 `<folder>` then holds the scripts, `bin/` with the server and its libraries,
 `voices/` and `licenses/`. `-DSTVV_BUILD_TESTS=ON` builds `stvv-tests`
-(no model needed); `python tools/download_check.py --models DIR --large FILE`
-checks the download scripts against a local fake of Hugging Face.
+(no model needed); `python tools/download_check.py --models DIR --large FILE
+[--script start.sh|start.ps1]` checks a start script's download (start.sh
+when not named) against a local fake of Hugging Face.
 
 ## Licences
 

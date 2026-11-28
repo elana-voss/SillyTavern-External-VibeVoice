@@ -1,12 +1,16 @@
-# download.ps1 - run by start.bat: asks for the model at the first start
+# start.ps1 - run by start.bat: asks for the model at the first start
 # (remembered in settings.txt), then downloads what that model needs into
 # models\ with curl.exe: each file to <file>.part, resumed where it stopped
 # (-C -), renamed when complete, with a bar showing percent and time left.
 # HF_TOKEN, when set, is sent as "Authorization: Bearer"; HF_ENDPOINT
-# replaces https://huggingface.co (a mirror). Exit code 0 when all is there.
+# replaces https://huggingface.co (a mirror). Then it starts the server with
+# that model and the other arguments (--port N); -DownloadOnly stops after
+# the downloads (exit code 0 when all is there). The only reader of
+# settings.txt on Windows. Paths are taken literally (a folder may hold [ ]).
+param([switch]$DownloadOnly, [Parameter(ValueFromRemainingArguments = $true)][string[]]$ServerArgs)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-Set-Location $root
+Set-Location -LiteralPath $root
 
 $endpoint = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT.TrimEnd('/') } else { 'https://huggingface.co' }
 $small = "$endpoint/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9"
@@ -14,16 +18,16 @@ $large = "$endpoint/audio-cpp/audio.cpp-gguf/resolve/260c7cdefe0c7508190235869de
 
 # ---------- the model ----------
 $settings = Join-Path $root 'settings.txt'
-if (-not (Test-Path $settings)) {
+if (-not (Test-Path -LiteralPath $settings)) {
     Write-Host 'Which VibeVoice model?'
     Write-Host '  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 4 GB of graphics memory)'
     Write-Host '  2) 0.5B: faster, two built-in voices only (1.7 GB download, about 2 GB of graphics memory)'
     $answer = Read-Host 'Choose 1 or 2 [1]'
     $choice = if ($answer.Trim() -eq '2') { '0.5B' } else { '1.5B' }
-    Set-Content -Path $settings -Value "model=$choice" -Encoding ASCII
+    Set-Content -LiteralPath $settings -Value "model=$choice" -Encoding ASCII
     Write-Host "Saved in settings.txt (edit model= there to change it)."
 }
-$line = Get-Content $settings | Where-Object { $_ -match '^\s*model\s*=' } | Select-Object -First 1
+$line = Get-Content -LiteralPath $settings | Where-Object { $_ -match '^\s*model\s*=' } | Select-Object -First 1
 $model = if ($line) { ($line -split '=', 2)[1].Trim() } else { '' }
 if ($model -ne '1.5B' -and $model -ne '0.5B') {
     Write-Host "settings.txt: model=$model is not 1.5B or 0.5B"
@@ -63,16 +67,16 @@ function Show-Bar([string]$name, [long]$have, [long]$size, [double]$rate) {
 
 function Get-Download([string]$url, [string]$name, [long]$size) {
     $dest = Join-Path $root "models\$name"
-    if (Test-Path $dest) {
-        if ((Get-Item $dest).Length -eq $size) { return $true }
+    if (Test-Path -LiteralPath $dest) {
+        if ((Get-Item -LiteralPath $dest).Length -eq $size) { return $true }
         Write-Host "models\$name has the wrong size; delete it and start again."
         return $false
     }
     $part = "$dest.part"
-    if ((Test-Path $part) -and (Get-Item $part).Length -gt $size) { Remove-Item $part }
-    $start = if (Test-Path $part) { (Get-Item $part).Length } else { 0 }
+    if ((Test-Path -LiteralPath $part) -and (Get-Item -LiteralPath $part).Length -gt $size) { Remove-Item -LiteralPath $part }
+    $start = if (Test-Path -LiteralPath $part) { (Get-Item -LiteralPath $part).Length } else { 0 }
     if ($start -eq $size) {  # complete, stopped before the rename
-        Move-Item $part $dest
+        Move-Item -LiteralPath $part $dest
         return $true
     }
     $out = Join-Path $root 'models\curl-out.txt'
@@ -85,21 +89,21 @@ function Get-Download([string]$url, [string]$name, [long]$size) {
         -WorkingDirectory $root -RedirectStandardOutput $out -RedirectStandardError $err
     $null = $p.Handle  # keeps the handle so ExitCode is readable after the exit
     while (-not $p.HasExited) {
-        $have = if (Test-Path $part) { (Get-Item $part).Length } else { $start }
+        $have = if (Test-Path -LiteralPath $part) { (Get-Item -LiteralPath $part).Length } else { $start }
         $secs = $clock.Elapsed.TotalSeconds
         $rate = if ($secs -gt 1) { ($have - $start) / $secs } else { 0 }
         Show-Bar $name $have $size $rate
         Start-Sleep -Milliseconds 500
     }
     $p.WaitForExit()
-    $have = if (Test-Path $part) { (Get-Item $part).Length } else { 0 }
+    $have = if (Test-Path -LiteralPath $part) { (Get-Item -LiteralPath $part).Length } else { 0 }
     Show-Bar $name $have $size 0
     Write-Host ''
-    $code = (Get-Content $out -Raw -ErrorAction SilentlyContinue)
-    $why = (Get-Content $err -Raw -ErrorAction SilentlyContinue)
-    Remove-Item $out, $err -ErrorAction SilentlyContinue
+    $code = (Get-Content -LiteralPath $out -Raw -ErrorAction SilentlyContinue)
+    $why = (Get-Content -LiteralPath $err -Raw -ErrorAction SilentlyContinue)
+    Remove-Item -LiteralPath $out, $err -ErrorAction SilentlyContinue
     if ($p.ExitCode -eq 0 -and $have -eq $size) {
-        Move-Item $part $dest
+        Move-Item -LiteralPath $part $dest
         return $true
     }
     if ($code -match '429') {
@@ -118,8 +122,10 @@ if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) {
     Write-Host 'curl.exe is missing (Windows 10 1803 and later have it). See README for a manual download.'
     exit 1
 }
-New-Item -ItemType Directory -Force -Path (Join-Path $root 'models') | Out-Null
+$null = [IO.Directory]::CreateDirectory((Join-Path $root 'models'))
 foreach ($f in $files) {
     if (-not (Get-Download $f[0] $f[1] $f[2])) { exit 1 }
 }
-exit 0
+if ($DownloadOnly) { exit 0 }
+& (Join-Path $root 'bin\st-vibevoice-server.exe') --model $model @ServerArgs
+exit $LASTEXITCODE

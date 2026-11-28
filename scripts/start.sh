@@ -24,7 +24,8 @@ if [ ! -f settings.txt ]; then
     echo "model=$choice" > settings.txt
     echo "Saved in settings.txt (edit model= there to change it)."
 fi
-model=$(sed -n 's/^[[:space:]]*model[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' settings.txt | head -n 1)
+# The key in any case, a UTF-8 BOM dropped, as start.ps1 reads it on Windows.
+model=$(sed -n '1s/^\xEF\xBB\xBF//; s/^[[:space:]]*model[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/Ip' settings.txt | head -n 1)
 if [ "$model" != "1.5B" ] && [ "$model" != "0.5B" ]; then
     echo "settings.txt: model=$model is not 1.5B or 0.5B"
     exit 1

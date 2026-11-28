@@ -2,10 +2,10 @@
 Hugging Face on 127.0.0.1, without fetching anything from the internet.
 
     python tools/download_check.py --models DIR --large FILE
-                                   [--script start.sh|download.ps1]
+                                   [--script start.sh|start.ps1]
 
 DIR holds tokenizer.gguf, FILE is vibevoice-1.5b-q8_0.gguf (the real files:
-the scripts check their sizes). In a temp folder with settings.txt model=1.5B,
+the scripts check their sizes). In a temp folder beside FILE with model=1.5B,
 the model is hard-linked into models/ (so it counts as present) and the
 tokenizer is fetched through HF_ENDPOINT from the fake, which serves Range
 requests at about 1 MB/s. Cases, each a fresh folder:
@@ -97,14 +97,16 @@ def run_script(script, folder, endpoint):
     if script == "start.sh":
         cmd = [shutil.which("bash") or "bash", "start.sh"]
     else:
-        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "download.ps1"]
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "start.ps1",
+               "-DownloadOnly"]
     p = subprocess.run(cmd, cwd=folder, env=env, capture_output=True, text=True, timeout=120,
                        stdin=subprocess.DEVNULL)
     return p.returncode, p.stdout + p.stderr
 
 
 def folder_for(large, script):
-    d = tempfile.mkdtemp(prefix="stvv-dl-")
+    # beside FILE: a hard link needs the same drive
+    d = tempfile.mkdtemp(prefix="stvv-dl-", dir=os.path.dirname(os.path.abspath(large)))
     shutil.copy(os.path.join(ROOT, "scripts", script), d)
     with open(os.path.join(d, "settings.txt"), "w") as f:
         f.write("model=1.5B\n")
@@ -149,7 +151,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", required=True)
     ap.add_argument("--large", required=True)
-    ap.add_argument("--script", choices=["start.sh", "download.ps1"], default="start.sh")
+    ap.add_argument("--script", choices=["start.sh", "start.ps1"], default="start.sh")
     a = ap.parse_args()
     fake = Fake(a.models)
     port = fake.server_address[1]

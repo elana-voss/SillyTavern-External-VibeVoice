@@ -1,6 +1,8 @@
 // voices.cpp - the voice folder: name rules, listing, saving an upload.
 #include "voices.hpp"
 
+#include "wav_header.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -17,6 +19,13 @@ constexpr const char* kGgufPrefix = "voice-";
 std::string upper(std::string s) {
     for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return s;
+}
+
+// The file name without the ending (".wav", ".gguf") in any case, or "".
+std::string strip_ending(const std::string& file, const std::string& ending) {
+    if (file.size() <= ending.size()) return "";
+    if (upper(file.substr(file.size() - ending.size())) != upper(ending)) return "";
+    return file.substr(0, file.size() - ending.size());
 }
 
 bool windows_device_name(const std::string& name) {
@@ -60,16 +69,15 @@ std::vector<Voice> VoiceStore::list() const {
         }
         std::string name;
         if (uploads_allowed()) {
-            if (file.size() <= 4 || file.substr(file.size() - 4) != ".wav") continue;
-            name = file.substr(0, file.size() - 4);
+            name = strip_ending(file, ".wav");
         } else {
             const std::string pre = kGgufPrefix;
-            if (file.size() <= pre.size() + 5 || file.rfind(pre, 0) != 0 ||
-                file.substr(file.size() - 5) != ".gguf")
-                continue;
-            name = file.substr(pre.size(), file.size() - pre.size() - 5);
+            name = strip_ending(file, ".gguf");
+            if (name.rfind(pre, 0) != 0) continue;
+            name.erase(0, pre.size());
         }
-        if (valid_voice_name(name)) out.push_back({name, path_of(name)});
+        // The file's own path: its ending may be in capitals (Emma.WAV).
+        if (valid_voice_name(name)) out.push_back({name, it->path().generic_string()});
     }
     std::sort(out.begin(), out.end(),
               [](const Voice& a, const Voice& b) { return a.name < b.name; });
@@ -78,10 +86,9 @@ std::vector<Voice> VoiceStore::list() const {
 
 std::optional<Voice> VoiceStore::find(const std::string& name) const {
     if (!valid_voice_name(name)) return std::nullopt;
-    std::error_code ec;
-    const std::string path = path_of(name);
-    if (!fs::is_regular_file(path, ec)) return std::nullopt;
-    return Voice{name, path};
+    for (const Voice& v : list())
+        if (v.name == name) return v;
+    return std::nullopt;
 }
 
 UploadError VoiceStore::add(const std::string& name, const std::string& wav_bytes,
@@ -89,11 +96,17 @@ UploadError VoiceStore::add(const std::string& name, const std::string& wav_byte
     if (!uploads_allowed()) return UploadError::NeedsLargeModel;
     if (!valid_voice_name(name)) return UploadError::BadName;
     if (wav_bytes.empty()) return UploadError::Empty;
+    // The header first: a decoder sizes its buffers by the header's claim.
+    const double claimed = wav_header_seconds(wav_bytes);
+    if (claimed < 0) return UploadError::NotWav;
+    if (claimed == 0) return UploadError::Empty;
+    if (claimed > kMaxVoiceSeconds) return UploadError::TooLong;
 
     std::lock_guard<std::mutex> lk(upload_mu_);
     std::error_code ec;
     const std::string target = path_of(name);
-    if (fs::exists(target, ec)) return UploadError::Exists;
+    if (find(name) || fs::exists(target, ec)) return UploadError::Exists;
+    fs::create_directories(dir_, ec);  // a missing folder; a failure shows at the write
 
     const std::string staging = (fs::path(dir_) / ".upload.tmp").generic_string();
     {

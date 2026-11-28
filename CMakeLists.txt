@@ -5,19 +5,22 @@
 # and library lands in build/bin.
 #
 #   cmake -B build [-DVIBEVOICE_GGML_CUDA=ON] [-DSTVV_BUILD_TESTS=ON]
-#   cmake --build build -j 4
-#   cmake --install build --prefix <release folder>
+#   cmake --build build -j 4 --config Release
+#   cmake --install build --config Release --prefix <release folder>
 cmake_minimum_required(VERSION 3.28)
 # Release unless asked otherwise; set before project(), which would make
-# MSVC builds Debug.
+# MSVC builds Debug. A multi-config generator (Visual Studio) ignores it:
+# --config Release on build and install.
 if(NOT DEFINED CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type")
 endif()
 project(SillyTavernExternalVibeVoice VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# $<0:> keeps a multi-config generator from adding a Release/ or Debug/
+# folder, so the program and every library share build/bin.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin$<0:>)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin$<0:>)
 # Linux: the program finds its libraries beside it.
 set(CMAKE_BUILD_RPATH "$ORIGIN")
 set(CMAKE_INSTALL_RPATH "$ORIGIN")
@@ -49,7 +52,7 @@ FetchContent_MakeAvailable(vibevoice httplib)
 
 # The HTTP API and the voice folder; no model behind them, so the tests
 # link it with a fake engine.
-add_library(stvv_core STATIC src/engine.cpp src/server.cpp src/voices.cpp)
+add_library(stvv_core STATIC src/engine.cpp src/server.cpp src/voices.cpp src/wav_header.cpp)
 target_include_directories(stvv_core PUBLIC src)
 target_link_libraries(stvv_core PUBLIC httplib::httplib nlohmann_json::nlohmann_json)
 
@@ -64,7 +67,8 @@ if(STVV_BUILD_TESTS)
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(doctest)
     enable_testing()
-    add_executable(stvv-tests tests/test_main.cpp tests/test_voices.cpp tests/test_server.cpp)
+    add_executable(stvv-tests tests/test_main.cpp tests/test_voices.cpp tests/test_server.cpp
+                   tests/test_wav_header.cpp)
     target_link_libraries(stvv-tests PRIVATE stvv_core doctest::doctest)
     add_test(NAME stvv-tests COMMAND stvv-tests)
 endif()
@@ -86,7 +90,7 @@ install(FILES ${vibevoice_SOURCE_DIR}/third_party/ggml/LICENSE
 install(FILES ${httplib_SOURCE_DIR}/LICENSE DESTINATION licenses RENAME cpp-httplib-LICENSE.txt)
 install(FILES ${nlohmann_json_SOURCE_DIR}/LICENSE.MIT
         DESTINATION licenses RENAME nlohmann-json-LICENSE.txt)
-install(FILES scripts/start.bat scripts/download.ps1 DESTINATION .)
+install(FILES scripts/start.bat scripts/start.ps1 DESTINATION .)
 install(PROGRAMS scripts/start.sh DESTINATION .)
 install(FILES README.md LICENSE DESTINATION .)
 install(DIRECTORY voices/ DESTINATION voices)

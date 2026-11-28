@@ -35,7 +35,7 @@ except Exception as e:
 pid=$!
 trap 'kill $pid 2>/dev/null' EXIT
 t0=$SECONDS
-until grep -q "ready" "$out/server.log" 2>/dev/null; do
+until grep -q " ready: " "$out/server.log" 2>/dev/null; do
     kill -0 $pid 2>/dev/null || { say "FAIL server exited: $(tail -3 "$out/server.log")"; exit 1; }
     [ $((SECONDS - t0)) -gt 300 ] && { say "FAIL server not ready after 300 s"; exit 1; }
     sleep 1
@@ -62,9 +62,10 @@ render() {  # voice file -> 0 when a WAV of sound came back
         awk -v i="$info" 'BEGIN { split(i, f, " "); exit !(f[1] > 2 && f[2] > 0.05) }'
 }
 
-for v in $(echo "$voices" | python -c "import sys, json; print(' '.join(x['voice_id'] for x in json.load(sys.stdin)))"); do
+# one id per line: a voice name may hold spaces
+while IFS= read -r v; do
     render "$v" "$out/$v.wav"; ok $? "render $v"
-done
+done < <(echo "$voices" | python -c "import sys, json; print('\n'.join(x['voice_id'] for x in json.load(sys.stdin)))")
 
 if [ "$model" = 1.5B ]; then
     first=$(ls "$dir/voices/"*.wav | head -n 1)

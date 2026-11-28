@@ -28,14 +28,16 @@ class VoiceStore {
 public:
     VoiceStore(ModelKind kind, std::string dir);
 
-    // Every voice in the folder, sorted by name; files whose name is not a
-    // valid voice name are skipped.
+    // Every voice in the folder, sorted by name, the ending in any case;
+    // files whose name is not a valid voice name are skipped. find() looks
+    // the name up in that list.
     std::vector<Voice> list() const;
     std::optional<Voice> find(const std::string& name) const;
     bool uploads_allowed() const { return kind_ == ModelKind::Large15B; }
 
-    // Saves an uploaded WAV under the name: written to a staging file,
-    // measured by the engine, renamed to <name>.wav when it is a WAV of at
+    // Saves an uploaded WAV under the name: its header checked (a PCM or
+    // float WAV, wav_header.hpp), written to a staging file (the folder made
+    // when missing), measured by the engine, renamed to <name>.wav when it is a WAV of at
     // most kMaxVoiceSeconds. *detail gets a message for Io.
     UploadError add(const std::string& name, const std::string& wav_bytes, Engine& engine,
                     std::string* detail);

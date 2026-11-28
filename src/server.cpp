@@ -3,11 +3,13 @@
 //   GET  /voices  -> [{"name": "...", "voice_id": "..."}]
 //   POST /render  JSON {"text", "voice"} -> audio/wav
 //   POST /voices  multipart "name" + "file" (a WAV) -> 201 {"name", "voice_id"}
-// Errors are JSON {"error": "..."} with 400, 404, 409 or 500, and are
+// Errors are JSON {"error": "..."} with 400, 404, 409, 413, 500 or 503
+// (more than 4 renders at once), and are
 // printed to the console. Every answer carries CORS headers for any origin;
 // OPTIONS is answered 204. nlohmann/json reads and writes the bodies.
 #include "server.hpp"
 
+#include <atomic>
 #include <cstdio>
 
 #include <httplib.h>
@@ -23,9 +25,17 @@ using json = nlohmann::json;
 // float is about 23 MB; 64 MB leaves room for any common format.
 constexpr size_t kMaxBody = 64u * 1024u * 1024u;
 
+// The most renders the server takes at once (one runs, the rest wait); more
+// are answered 503, so waiting renders never hold every worker thread and
+// /status and /voices still answer.
+constexpr int kMaxRenders = 4;
+
 void send_json(httplib::Response& res, int status, const json& body) {
     res.status = status;
-    res.set_content(body.dump(), "application/json");
+    // A message from the system or vibevoice.cpp may not be UTF-8: replace
+    // such bytes rather than throw.
+    res.set_content(body.dump(-1, ' ', false, json::error_handler_t::replace),
+                    "application/json");
 }
 
 void send_error(httplib::Response& res, int status, const std::string& message) {
@@ -62,9 +72,21 @@ struct HttpServer::Impl {
     VoiceStore&      voices;
     ModelKind        kind;
     httplib::Server  http;
+    std::atomic<int> renders{0};  // renders running or waiting
 
     Impl(Engine& e, VoiceStore& v, ModelKind k) : engine(e), voices(v), kind(k) {
         http.set_payload_max_length(kMaxBody);
+        // A second server must fail to bind the port, not share it:
+        // cpp-httplib sets SO_REUSEPORT on Linux and SO_REUSEADDR on Windows,
+        // and either lets a second socket bind. Windows gets the port alone;
+        // Linux keeps SO_REUSEADDR, which there only allows a quick restart.
+        http.set_socket_options([](socket_t sock) {
+#ifdef _WIN32
+            httplib::set_socket_opt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+#else
+            httplib::set_socket_opt(sock, SOL_SOCKET, SO_REUSEADDR, 1);
+#endif
+        });
         http.set_default_headers({
             {"Access-Control-Allow-Origin", "*"},
             {"Access-Control-Allow-Methods", "GET, POST, OPTIONS"},
@@ -88,6 +110,16 @@ struct HttpServer::Impl {
                 }
                 send_error(res, 500, what);
             });
+        // cpp-httplib's own refusals (no such route, a body over kMaxBody)
+        // come without a body: give them the JSON error every answer has.
+        http.set_error_handler([](const httplib::Request& req, httplib::Response& res) {
+            if (!res.body.empty()) return httplib::Server::HandlerResponse::Unhandled;
+            std::string what = httplib::status_message(res.status);
+            if (res.status == 404) what = "no such route: " + req.method + " " + req.path;
+            if (res.status == 413) what = "the request is larger than 64 MB";
+            send_error(res, res.status, what);
+            return httplib::Server::HandlerResponse::Handled;
+        });
         http.Options(".*", [](const httplib::Request&, httplib::Response& res) {
             res.status = 204;
         });
@@ -119,9 +151,25 @@ struct HttpServer::Impl {
         const std::string voice = body["voice"].get<std::string>();
         if (text.find_first_not_of(" \t\r\n") == std::string::npos)
             return send_error(res, 400, "the text is empty");
+        // vibevoice.cpp takes a C string: a NUL would cut the text there.
+        if (text.find('\0') != std::string::npos)
+            return send_error(res, 400, "the text holds a NUL character");
         const std::optional<Voice> v = voices.find(voice);
         if (!v) return send_error(res, 404, "no voice named \"" + voice + "\"");
-        const RenderResult r = engine.render(text, *v);
+        if (++renders > kMaxRenders) {
+            --renders;
+            return send_error(res, 503,
+                              "the server is busy: " + std::to_string(kMaxRenders) +
+                                  " renders are running or waiting; try again later");
+        }
+        RenderResult r;
+        try {
+            r = engine.render(text, *v);
+        } catch (...) {
+            --renders;
+            throw;  // the exception handler answers 500
+        }
+        --renders;
         if (!r.ok) return send_error(res, 500, r.error);
         res.status = 200;
         res.set_content(r.wav, "audio/wav");

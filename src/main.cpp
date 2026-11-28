@@ -99,20 +99,22 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::printf("loading the %s model...\n", stvv::model_label(o.kind));
-    std::fflush(stdout);
+    // The port first: a second start stops before it loads a model onto the
+    // card beside the running server's.
     stvv::VibeVoiceEngine engine("tmp");
-    if (const std::string err = engine.load(o.kind, model, tokenizer); !err.empty()) {
-        std::fprintf(stderr, "%s\n", err.c_str());
-        return 1;
-    }
-
     // The 0.5B's voices are its voice-*.gguf files beside the model.
     stvv::VoiceStore voices(o.kind, large ? o.voices : o.models);
     stvv::HttpServer server(engine, voices, o.kind);
     if (server.bind(o.host, o.port) < 0) {
         std::fprintf(stderr, "cannot listen on %s:%d (is the server already running?)\n",
                      o.host.c_str(), o.port);
+        return 1;
+    }
+
+    std::printf("loading the %s model...\n", stvv::model_label(o.kind));
+    std::fflush(stdout);
+    if (const std::string err = engine.load(o.kind, model, tokenizer); !err.empty()) {
+        std::fprintf(stderr, "%s\n", err.c_str());
         return 1;
     }
     std::printf("VibeVoice %s ready: %zu voices, http://127.0.0.1:%d (Ctrl+C stops)\n",

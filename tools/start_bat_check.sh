@@ -4,22 +4,28 @@
 #
 #   tools/start_bat_check.sh <installed folder> [port]
 #
-# For each form of the settings line ("model=0.5B", "model = 0.5B",
-# "model=1.5B") it writes settings.txt, runs start.bat --port <port>, reads
+# For each form of the settings line (spaces, case, tab, BOM, two lines,
+# each model) it writes settings.txt, runs start.bat --port <port>, reads
 # GET /status, stops the server and prints one line; exit code 0 when each
 # answered with the model the line names. Removes settings.txt at the end.
 set -u
 dir=$(cd "$1" && pwd) port=${2:-8097}
 bat=$(cygpath -w "$dir/start.bat")
 fail=0
-for line in "model=0.5B" "model = 0.5B" "model=1.5B"; do
-    printf '%s\r\n' "$line" > "$dir/settings.txt"
+# want|settings.txt (a printf format): spaces, case, tab and BOM, two lines
+# (the first counts)
+for c in '0.5B|model=0.5B' '0.5B|model = 0.5B' '0.5B|Model=0.5B' \
+         '0.5B|\xEF\xBB\xBFmodel\t=0.5B' '1.5B|model=1.5B\r\nmodel=0.5B' '1.5B|model=1.5B'; do
+    want=${c%%|*} line=${c#*|}
+    # shellcheck disable=SC2059  # the line is a printf format on purpose
+    printf "$line\r\n" > "$dir/settings.txt"
     cmd //c "$bat --port $port" < /dev/null > "$dir/start_bat_check.log" 2>&1 &
     s=
-    for _ in $(seq 60); do s=$(curl -s "http://127.0.0.1:$port/status") && [ -n "$s" ] && break; sleep 1; done
-    taskkill //F //IM st-vibevoice-server.exe > /dev/null 2>&1
+    for _ in $(seq 180); do s=$(curl -s "http://127.0.0.1:$port/status") && [ -n "$s" ] && break; sleep 1; done
+    # only the server on this port, not one the user runs on another
+    pid=$(netstat -ano | awk -v p=":$port" '$2 ~ p"$" && $4 == "LISTENING" {print $5; exit}')
+    [ -n "$pid" ] && taskkill //F //PID "$pid" > /dev/null 2>&1
     sleep 1
-    want=${line##*=}; want=${want// /}
     if echo "$s" | grep -q "\"model\":\"$want\""; then echo "PASS '$line' -> $s"
     else echo "FAIL '$line' -> ${s:-no answer}"; fail=1; fi
 done

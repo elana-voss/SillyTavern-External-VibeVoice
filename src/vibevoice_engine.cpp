@@ -1,7 +1,8 @@
 // vibevoice_engine.cpp - the Engine on vibevoice.cpp's C API: vv_capi_load
 // once, vv_capi_tts per render into a temp WAV that is read back and
 // removed, vv_load_wav to measure an uploaded WAV. vibevoice.cpp's error log
-// lines are printed to the console and the last one becomes the error text.
+// lines are printed to the console and the first error line of a call
+// becomes the error text.
 #include "vibevoice_engine.hpp"
 
 #include <cstdio>
@@ -21,7 +22,9 @@ thread_local std::string t_last_error;
 void on_log(vv_log_level level, const char* msg, void* /*user*/) {
     if (level > VV_LOG_WARN || !msg) return;
     std::fprintf(stderr, "vibevoice: %s\n", msg);
-    if (level == VV_LOG_ERROR) t_last_error = msg;
+    // The first error of a call is the cause; the C API logs a generic
+    // "generate rc=..." line after it.
+    if (level == VV_LOG_ERROR && t_last_error.empty()) t_last_error = msg;
 }
 
 std::string failure(const char* what, int rc) {
