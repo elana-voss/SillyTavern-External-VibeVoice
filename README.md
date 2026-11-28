@@ -1,0 +1,127 @@
+# SillyTavern-External-VibeVoice
+
+A local voice server for [SillyTavern](https://github.com/SillyTavern/SillyTavern):
+it speaks chat messages with Microsoft's VibeVoice model on your own NVIDIA
+graphics card, through [vibevoice.cpp](https://github.com/elana-voss/vibevoice.cpp).
+SillyTavern talks to it through the extension
+SillyTavern-Extension-VibeVoice (in preparation), which lists the server's
+voices in a dropdown and adds new voices from a WAV file.
+
+## Install
+
+1. Download the zip for your system (Windows or Linux) from this repo's
+   Releases page and unpack it into a folder of your choice. The path should
+   hold only ASCII characters (no umlauts or accents). Until a release is
+   published, build it yourself (see "Build from source").
+2. Start it: `start.bat` on Windows (double-click), `./start.sh` on Linux.
+3. The first start asks for the model:
+   - **1.5B** (default): the better voice; any WAV file of a few seconds of
+     speech can be a voice. Download 3.2 GB.
+   - **0.5B**: faster, its two built-in voices only (Carter, Emma); adding a
+     voice is refused. Download 1.7 GB.
+
+   The answer is saved in `settings.txt` beside the scripts; change the line
+   `model=1.5B` or `model=0.5B` there to switch. One model runs at a time.
+4. The script downloads what the model needs into `models/`, with a bar
+   showing percent and time left, then starts the server. It runs until you
+   close the window (or press Ctrl+C) and listens on port 8095:
+   `http://127.0.0.1:8095` on this computer, `http://<this computer's
+   address>:8095` from other devices on your home network, such as a phone.
+5. Install the extension in SillyTavern (Extensions, Install extension) from
+   `https://github.com/elana-voss/SillyTavern-Extension-VibeVoice`, then set
+   its Server address to `http://127.0.0.1:8095`.
+
+Options after the script name go to the server, for example
+`start.bat --port 9000`. The server answers any device that can reach the
+port; it has no password.
+
+## Downloads
+
+Downloads stop and resume: each file goes to `<file>.part` first and is
+renamed when complete. If a download is cut off or you close the window,
+start the script again and it continues where it stopped.
+
+Hugging Face allows downloads without an account, but counts requests per
+address over 5 minutes; when many people share one address (some providers,
+a VPN), it can answer **429 Too Many Requests**. The script then says so;
+wait a few minutes and start again, or use a token:
+
+1. Create a free account at https://huggingface.co and a token with
+   "Read" access (Settings, Access Tokens).
+2. Set it before starting:
+   - Windows: `set HF_TOKEN=hf_...` in a command prompt, then `start.bat`
+     from that prompt (or set it once as a user environment variable).
+   - Linux: `HF_TOKEN=hf_... ./start.sh`.
+
+The script sends it as `Authorization: Bearer`. `HF_ENDPOINT` replaces
+`https://huggingface.co` with a mirror.
+
+### Manual download
+
+Put each file into the `models` folder beside the scripts, under exactly
+this name; the script skips files that are present with the right size.
+
+| File | Size | Needed for |
+|---|---|---|
+| [tokenizer.gguf](https://huggingface.co/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9/tokenizer.gguf) | 5.9 MB | both |
+| [vibevoice-1.5b-q8_0.gguf](https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/260c7cdefe0c7508190235869deae079782dd5e4/VibeVoice-1.5B-GGUF/vibevoice-1.5b-q8_0.gguf) | 3.2 GB | 1.5B |
+| [vibevoice-realtime-0.5B-q8_0.gguf](https://huggingface.co/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9/vibevoice-realtime-0.5B-q8_0.gguf) | 1.7 GB | 0.5B |
+| [voice-en-Carter_man.gguf](https://huggingface.co/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9/voice-en-Carter_man.gguf) | 8.5 MB | 0.5B |
+| [voice-en-Emma.gguf](https://huggingface.co/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9/voice-en-Emma.gguf) | 6.6 MB | 0.5B |
+
+## Voices
+
+With the 1.5B, every file ending in `.wav` in `voices/` is a voice, named
+after the file. Four starter voices from the VCTK corpus come with it (two
+women, two men; credit in `voices/CREDITS.txt`). Add your own by the
+extension's Add voice, or copy a WAV file into `voices/`; the server lists
+it at the next request. A voice is a clear
+recording of one speaker, at most 60 seconds (about 10 seconds is enough);
+its name holds only ASCII letters, digits, spaces, `-` and `_`.
+
+## HTTP API
+
+Every answer allows any browser origin (CORS `*`, `OPTIONS` answered with
+204). Errors are JSON `{"error": "..."}` with status 400, 404, 409 or 500.
+
+| Request | Answer |
+|---|---|
+| `GET /status` | `{"model": "1.5B", "voices": 4, "uploads": true}` |
+| `GET /voices` | `[{"name": "VCTK-p225-woman", "voice_id": "VCTK-p225-woman"}, ...]` |
+| `POST /render`, JSON `{"text": "...", "voice": "<voice_id>"}` | `audio/wav` |
+| `POST /voices`, multipart form: field `name`, file `file` (WAV) | 201 `{"name": "...", "voice_id": "..."}` |
+
+One render runs at a time; others wait. Adding a voice answers 400 under the
+0.5B, for a bad name, a file that is not a WAV, holds no sound or is over
+60 seconds, and 409 when the name exists. Example:
+
+```
+curl -X POST http://127.0.0.1:8095/render -H "Content-Type: application/json" \
+     -d '{"text": "Hello there.", "voice": "VCTK-p226-man"}' -o hello.wav
+curl -F name=Alice -F file=@alice.wav http://127.0.0.1:8095/voices
+```
+
+## Build from source
+
+CMake 3.24 or later, a C++17 compiler, and for the graphics card the CUDA
+toolkit. vibevoice.cpp (at a pinned commit, with its ggml and libsoxr),
+cpp-httplib and nlohmann/json are fetched by CMake.
+
+```
+cmake -B build -DVIBEVOICE_GGML_CUDA=ON
+cmake --build build -j 4
+cmake --install build --prefix <folder>
+```
+
+`<folder>` then holds the scripts, `bin/` with the server and its libraries,
+`voices/` and `licenses/`. `-DSTVV_BUILD_TESTS=ON` builds `stvv-tests`
+(no model needed); `python tools/download_check.py --models DIR --large FILE`
+checks the download scripts against a local fake of Hugging Face.
+
+## Licences
+
+This server: MIT (`LICENSE`). Bundled: vibevoice.cpp, ggml, cpp-httplib and
+nlohmann/json (MIT, texts in `licenses/`); libsoxr (LGPL-2.1, a separate
+library in `bin/` with its text `soxr-COPYING.LGPL.txt` beside it); the
+starter voices (CC BY 4.0, `voices/CREDITS.txt`). The model files are
+downloaded from Hugging Face under their own terms.

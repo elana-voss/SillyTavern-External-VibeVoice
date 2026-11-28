@@ -56,7 +56,8 @@ clock() {  # seconds -> m:ss or h:mm:ss
 bar() {  # name have size rate(bytes/s)
     local name=$1 have=$2 size=$3 rate=$4 width=30
     local pct=$((have * 100 / size)) done=$((have * width / size)) left="--:-- left"
-    [ "$rate" -gt 0 ] && left="$(clock $(((size - have) / rate))) left"
+    if [ "$have" -ge "$size" ]; then left="done"
+    elif [ "$rate" -gt 0 ]; then left="$(clock $(((size - have) / rate))) left"; fi
     local fill
     fill="$(printf '%*s' "$done" '' | tr ' ' '#')$(printf '%*s' $((width - done)) '' | tr ' ' '-')"
     printf '\r%-100s' "$name [$fill] $(printf '%3d' "$pct")%  $(human "$have") / $(human "$size")  $left"
@@ -76,8 +77,12 @@ download() {  # url name size; returns 0 when models/name is complete
     [ "$(size_of "$part")" -gt "$size" ] && rm -f "$part"
     local start auth=()
     start=$(size_of "$part")
+    if [ "$start" -eq "$size" ]; then  # complete, stopped before the rename
+        mv "$part" "$dest"
+        return 0
+    fi
     [ -n "${HF_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $HF_TOKEN")
-    curl -sS -L --fail -C - -w '%{http_code}' -o "$part" "${auth[@]}" "$url" \
+    curl -sS -L --fail -C - -w '%{http_code}' -o "$part" ${auth[@]+"${auth[@]}"} "$url" \
         > models/curl-out.txt 2> models/curl-err.txt &
     curl_pid=$!
     local t0=$SECONDS have rate

@@ -31,7 +31,7 @@ if ($model -ne '1.5B' -and $model -ne '0.5B') {
 }
 
 # ---------- what it needs: url, file, size in bytes ----------
-$files = @(@("$small/tokenizer.gguf", 'tokenizer.gguf', 5922368))
+$files = @(, @("$small/tokenizer.gguf", 'tokenizer.gguf', 5922368))  # the comma keeps it nested
 if ($model -eq '1.5B') {
     $files += , @("$large/vibevoice-1.5b-q8_0.gguf", 'vibevoice-1.5b-q8_0.gguf', 3224706114)
 } else {
@@ -46,9 +46,9 @@ function Format-Size([double]$b) {
 }
 
 function Format-Time([double]$s) {
-    $t = [TimeSpan]::FromSeconds([Math]::Round($s))
-    if ($t.TotalHours -ge 1) { return '{0}:{1:mm}:{1:ss}' -f [int][Math]::Floor($t.TotalHours), $t }
-    return '{0:m}:{0:ss}' -f $t
+    $n = [long][Math]::Round($s)
+    if ($n -ge 3600) { return '{0}:{1:D2}:{2:D2}' -f [long][Math]::Floor($n / 3600), [long][Math]::Floor(($n % 3600) / 60), ($n % 60) }
+    return '{0}:{1:D2}' -f [long][Math]::Floor($n / 60), ($n % 60)
 }
 
 function Show-Bar([string]$name, [long]$have, [long]$size, [double]$rate) {
@@ -56,7 +56,7 @@ function Show-Bar([string]$name, [long]$have, [long]$size, [double]$rate) {
     $width = 30
     $done = [int][Math]::Floor($frac * $width)
     $bar = ('#' * $done) + ('-' * ($width - $done))
-    $left = if ($rate -gt 0) { (Format-Time (($size - $have) / $rate)) + ' left' } else { '--:-- left' }
+    $left = if ($have -ge $size) { 'done' } elseif ($rate -gt 0) { (Format-Time (($size - $have) / $rate)) + ' left' } else { '--:-- left' }
     $text = '{0} [{1}] {2,3:N0}%  {3} / {4}  {5}' -f $name, $bar, ($frac * 100), (Format-Size $have), (Format-Size $size), $left
     Write-Host -NoNewline ("`r" + $text.PadRight(100))
 }
@@ -71,6 +71,10 @@ function Get-Download([string]$url, [string]$name, [long]$size) {
     $part = "$dest.part"
     if ((Test-Path $part) -and (Get-Item $part).Length -gt $size) { Remove-Item $part }
     $start = if (Test-Path $part) { (Get-Item $part).Length } else { 0 }
+    if ($start -eq $size) {  # complete, stopped before the rename
+        Move-Item $part $dest
+        return $true
+    }
     $out = Join-Path $root 'models\curl-out.txt'
     $err = Join-Path $root 'models\curl-err.txt'
     $cmd = "-sS -L --fail -C - -w %{http_code} -o `"$part`""
