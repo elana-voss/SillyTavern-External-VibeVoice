@@ -4,7 +4,7 @@ A local voice server for [SillyTavern](https://github.com/SillyTavern/SillyTaver
 it speaks chat messages with Microsoft's VibeVoice model on your own NVIDIA
 graphics card, through [vibevoice.cpp](https://github.com/elana-voss/vibevoice.cpp).
 SillyTavern talks to it through the extension
-SillyTavern-Extension-VibeVoice (in preparation), which lists the server's
+[SillyTavern-Extension-VibeVoice](https://github.com/elana-voss/SillyTavern-Extension-VibeVoice), which lists the server's
 voices in a dropdown and adds new voices from a WAV file.
 
 ## Install
@@ -28,10 +28,12 @@ voices in a dropdown and adds new voices from a WAV file.
    close the window (or press Ctrl+C) and listens on port 8095:
    `http://127.0.0.1:8095` on this computer, `http://<this computer's
    address>:8095` from other devices on your home network, such as a phone.
-5. Install the extension in SillyTavern (Extensions, Install extension) from
-   `https://github.com/elana-voss/SillyTavern-Extension-VibeVoice` (published
-   with the extension, in preparation), then set its Server address to
-   `http://127.0.0.1:8095`.
+5. Install the extension in SillyTavern: Extensions (the cubes icon),
+   Install extension, enter
+   `https://github.com/elana-voss/SillyTavern-Extension-VibeVoice`, Install.
+   Then open TTS in Extensions, choose **VibeVoice** under Select TTS Provider
+   and tick Enabled. Its Server address is `http://127.0.0.1:8095`; on another
+   device, enter this computer's address instead.
 
 Options after the script name go to the server, for example
 `start.bat --port 9000`. The server answers any device that can reach the
