@@ -16,8 +16,8 @@ $large = "$endpoint/audio-cpp/audio.cpp-gguf/resolve/260c7cdefe0c7508190235869de
 $settings = Join-Path $root 'settings.txt'
 if (-not (Test-Path $settings)) {
     Write-Host 'Which VibeVoice model?'
-    Write-Host '  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 5 GB of graphics memory)'
-    Write-Host '  2) 0.5B: faster, two built-in voices only (1.7 GB download)'
+    Write-Host '  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 4 GB of graphics memory)'
+    Write-Host '  2) 0.5B: faster, two built-in voices only (1.7 GB download, about 2 GB of graphics memory)'
     $answer = Read-Host 'Choose 1 or 2 [1]'
     $choice = if ($answer.Trim() -eq '2') { '0.5B' } else { '1.5B' }
     Set-Content -Path $settings -Value "model=$choice" -Encoding ASCII

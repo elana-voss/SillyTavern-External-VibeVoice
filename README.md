@@ -16,9 +16,10 @@ voices in a dropdown and adds new voices from a WAV file.
 2. Start it: `start.bat` on Windows (double-click), `./start.sh` on Linux.
 3. The first start asks for the model:
    - **1.5B** (default): the better voice; any WAV file of a few seconds of
-     speech can be a voice. Download 3.2 GB.
+     speech can be a voice. Download 3.2 GB; uses about 4 GB of graphics
+     memory.
    - **0.5B**: faster, its two built-in voices only (Carter, Emma); adding a
-     voice is refused. Download 1.7 GB.
+     voice is refused. Download 1.7 GB; uses about 2 GB of graphics memory.
 
    The answer is saved in `settings.txt` beside the scripts; change the line
    `model=1.5B` or `model=0.5B` there to switch. One model runs at a time.
@@ -103,7 +104,7 @@ curl -F name=Alice -F file=@alice.wav http://127.0.0.1:8095/voices
 
 ## Build from source
 
-CMake 3.24 or later, a C++17 compiler, and for the graphics card the CUDA
+CMake 3.28 or later, a C++17 compiler, and for the graphics card the CUDA
 toolkit. vibevoice.cpp (at a pinned commit, with its ggml and libsoxr),
 cpp-httplib and nlohmann/json are fetched by CMake.
 

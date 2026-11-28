@@ -17,8 +17,8 @@ large="$endpoint/audio-cpp/audio.cpp-gguf/resolve/260c7cdefe0c7508190235869deae0
 # ---------- the model ----------
 if [ ! -f settings.txt ]; then
     echo "Which VibeVoice model?"
-    echo "  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 5 GB of graphics memory)"
-    echo "  2) 0.5B: faster, two built-in voices only (1.7 GB download)"
+    echo "  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 4 GB of graphics memory)"
+    echo "  2) 0.5B: faster, two built-in voices only (1.7 GB download, about 2 GB of graphics memory)"
     read -r -p "Choose 1 or 2 [1]: " answer
     if [ "${answer// /}" = "2" ]; then choice=0.5B; else choice=1.5B; fi
     echo "model=$choice" > settings.txt
