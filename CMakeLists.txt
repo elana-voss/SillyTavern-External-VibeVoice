@@ -6,7 +6,7 @@
 #   cmake -B build [-DVIBEVOICE_GGML_CUDA=ON] [-DSTVV_BUILD_TESTS=ON]
 #   cmake --build build -j 4
 #   cmake --install build --prefix <release folder>
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.28)
 # Release unless asked otherwise; set before project(), which would make
 # MSVC builds Debug.
 if(NOT DEFINED CMAKE_BUILD_TYPE)
@@ -24,12 +24,15 @@ set(CMAKE_INSTALL_RPATH "$ORIGIN")
 option(STVV_BUILD_TESTS "Build the tests (a fake engine, no model)" OFF)
 
 include(FetchContent)
+# EXCLUDE_FROM_ALL: the fetched projects build only what the server links
+# and install nothing (no headers, import libraries or package files).
 
 set(VIBEVOICE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(vibevoice
     GIT_REPOSITORY https://github.com/elana-voss/vibevoice.cpp.git
     GIT_TAG        687eb5aad6d3eba6ce0e429d318ce2bb0cf2ba81
-    GIT_SUBMODULES third_party/ggml)
+    GIT_SUBMODULES third_party/ggml
+    EXCLUDE_FROM_ALL)
 
 set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
 set(HTTPLIB_USE_ZLIB_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
@@ -38,7 +41,8 @@ set(HTTPLIB_USE_ZSTD_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(httplib
     GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
     GIT_TAG        v0.67.0
-    GIT_SHALLOW    TRUE)
+    GIT_SHALLOW    TRUE
+    EXCLUDE_FROM_ALL)
 
 FetchContent_MakeAvailable(vibevoice httplib)
 
@@ -55,7 +59,8 @@ if(STVV_BUILD_TESTS)
     FetchContent_Declare(doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
         GIT_TAG        v2.5.3
-        GIT_SHALLOW    TRUE)
+        GIT_SHALLOW    TRUE
+        EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(doctest)
     enable_testing()
     add_executable(stvv-tests tests/test_main.cpp tests/test_voices.cpp tests/test_server.cpp)
