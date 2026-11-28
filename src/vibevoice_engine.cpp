@@ -32,10 +32,6 @@ std::string failure(const char* what, int rc) {
 
 }  // namespace
 
-const char* model_label(ModelKind kind) {
-    return kind == ModelKind::Large15B ? "1.5B" : "0.5B";
-}
-
 VibeVoiceEngine::VibeVoiceEngine(std::string tmp_dir) : tmp_dir_(std::move(tmp_dir)) {
     vv_set_log_callback(on_log, nullptr);
 }

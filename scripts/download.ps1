@@ -1,0 +1,121 @@
+# download.ps1 - run by start.bat: asks for the model at the first start
+# (remembered in settings.txt), then downloads what that model needs into
+# models\ with curl.exe: each file to <file>.part, resumed where it stopped
+# (-C -), renamed when complete, with a bar showing percent and time left.
+# HF_TOKEN, when set, is sent as "Authorization: Bearer"; HF_ENDPOINT
+# replaces https://huggingface.co (a mirror). Exit code 0 when all is there.
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+Set-Location $root
+
+$endpoint = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT.TrimEnd('/') } else { 'https://huggingface.co' }
+$small = "$endpoint/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9"
+$large = "$endpoint/audio-cpp/audio.cpp-gguf/resolve/260c7cdefe0c7508190235869deae079782dd5e4/VibeVoice-1.5B-GGUF"
+
+# ---------- the model ----------
+$settings = Join-Path $root 'settings.txt'
+if (-not (Test-Path $settings)) {
+    Write-Host 'Which VibeVoice model?'
+    Write-Host '  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 5 GB of graphics memory)'
+    Write-Host '  2) 0.5B: faster, two built-in voices only (1.7 GB download)'
+    $answer = Read-Host 'Choose 1 or 2 [1]'
+    $choice = if ($answer.Trim() -eq '2') { '0.5B' } else { '1.5B' }
+    Set-Content -Path $settings -Value "model=$choice" -Encoding ASCII
+    Write-Host "Saved in settings.txt (edit model= there to change it)."
+}
+$line = Get-Content $settings | Where-Object { $_ -match '^\s*model\s*=' } | Select-Object -First 1
+$model = if ($line) { ($line -split '=', 2)[1].Trim() } else { '' }
+if ($model -ne '1.5B' -and $model -ne '0.5B') {
+    Write-Host "settings.txt: model=$model is not 1.5B or 0.5B"
+    exit 1
+}
+
+# ---------- what it needs: url, file, size in bytes ----------
+$files = @(@("$small/tokenizer.gguf", 'tokenizer.gguf', 5922368))
+if ($model -eq '1.5B') {
+    $files += , @("$large/vibevoice-1.5b-q8_0.gguf", 'vibevoice-1.5b-q8_0.gguf', 3224706114)
+} else {
+    $files += , @("$small/vibevoice-realtime-0.5B-q8_0.gguf", 'vibevoice-realtime-0.5B-q8_0.gguf', 1699832128)
+    $files += , @("$small/voice-en-Carter_man.gguf", 'voice-en-Carter_man.gguf', 8472448)
+    $files += , @("$small/voice-en-Emma.gguf", 'voice-en-Emma.gguf', 6647168)
+}
+
+function Format-Size([double]$b) {
+    if ($b -ge 1GB) { return '{0:N2} GB' -f ($b / 1GB) }
+    return '{0:N1} MB' -f ($b / 1MB)
+}
+
+function Format-Time([double]$s) {
+    $t = [TimeSpan]::FromSeconds([Math]::Round($s))
+    if ($t.TotalHours -ge 1) { return '{0}:{1:mm}:{1:ss}' -f [int][Math]::Floor($t.TotalHours), $t }
+    return '{0:m}:{0:ss}' -f $t
+}
+
+function Show-Bar([string]$name, [long]$have, [long]$size, [double]$rate) {
+    $frac = [Math]::Min(1.0, $have / [double]$size)
+    $width = 30
+    $done = [int][Math]::Floor($frac * $width)
+    $bar = ('#' * $done) + ('-' * ($width - $done))
+    $left = if ($rate -gt 0) { (Format-Time (($size - $have) / $rate)) + ' left' } else { '--:-- left' }
+    $text = '{0} [{1}] {2,3:N0}%  {3} / {4}  {5}' -f $name, $bar, ($frac * 100), (Format-Size $have), (Format-Size $size), $left
+    Write-Host -NoNewline ("`r" + $text.PadRight(100))
+}
+
+function Get-Download([string]$url, [string]$name, [long]$size) {
+    $dest = Join-Path $root "models\$name"
+    if (Test-Path $dest) {
+        if ((Get-Item $dest).Length -eq $size) { return $true }
+        Write-Host "models\$name has the wrong size; delete it and start again."
+        return $false
+    }
+    $part = "$dest.part"
+    if ((Test-Path $part) -and (Get-Item $part).Length -gt $size) { Remove-Item $part }
+    $start = if (Test-Path $part) { (Get-Item $part).Length } else { 0 }
+    $out = Join-Path $root 'models\curl-out.txt'
+    $err = Join-Path $root 'models\curl-err.txt'
+    $cmd = "-sS -L --fail -C - -w %{http_code} -o `"$part`""
+    if ($env:HF_TOKEN) { $cmd += " -H `"Authorization: Bearer $($env:HF_TOKEN)`"" }
+    $cmd += " `"$url`""
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process -FilePath 'curl.exe' -ArgumentList $cmd -NoNewWindow -PassThru `
+        -WorkingDirectory $root -RedirectStandardOutput $out -RedirectStandardError $err
+    $null = $p.Handle  # keeps the handle so ExitCode is readable after the exit
+    while (-not $p.HasExited) {
+        $have = if (Test-Path $part) { (Get-Item $part).Length } else { $start }
+        $secs = $clock.Elapsed.TotalSeconds
+        $rate = if ($secs -gt 1) { ($have - $start) / $secs } else { 0 }
+        Show-Bar $name $have $size $rate
+        Start-Sleep -Milliseconds 500
+    }
+    $p.WaitForExit()
+    $have = if (Test-Path $part) { (Get-Item $part).Length } else { 0 }
+    Show-Bar $name $have $size 0
+    Write-Host ''
+    $code = (Get-Content $out -Raw -ErrorAction SilentlyContinue)
+    $why = (Get-Content $err -Raw -ErrorAction SilentlyContinue)
+    Remove-Item $out, $err -ErrorAction SilentlyContinue
+    if ($p.ExitCode -eq 0 -and $have -eq $size) {
+        Move-Item $part $dest
+        return $true
+    }
+    if ($code -match '429') {
+        Write-Host 'Hugging Face answered 429 Too Many Requests: it counts downloads without login per'
+        Write-Host 'address and 5 minutes. Wait a few minutes, or set HF_TOKEN (see README), then start again.'
+    } elseif ($code -match '401|403') {
+        Write-Host "Hugging Face refused the download ($code): check HF_TOKEN (see README)."
+    } else {
+        Write-Host "Download of $name stopped (curl exit $($p.ExitCode), HTTP $code): $why"
+        Write-Host 'Start again to resume it.'
+    }
+    return $false
+}
+
+if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) {
+    Write-Host 'curl.exe is missing (Windows 10 1803 and later have it). See README for a manual download.'
+    exit 1
+}
+New-Item -ItemType Directory -Force -Path (Join-Path $root 'models') | Out-Null
+foreach ($f in $files) {
+    if (-not (Get-Download $f[0] $f[1] $f[2])) { exit 1 }
+}
+exit 0

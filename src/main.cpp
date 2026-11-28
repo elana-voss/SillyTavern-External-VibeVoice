@@ -1,0 +1,122 @@
+// main.cpp - st-vibevoice-server: loads one VibeVoice model and serves the
+// HTTP API (server.hpp) until the window is closed or Ctrl+C.
+//
+//   st-vibevoice-server [--model 1.5B|0.5B] [--models models] [--voices voices]
+//                       [--host 0.0.0.0] [--port 8095]
+//
+// The start scripts run it from the server folder, so the default folders
+// are relative to it: models/ holds tokenizer.gguf and the model (and the
+// 0.5B's voice-*.gguf), voices/ the 1.5B's WAV voices, tmp/ the render's
+// temp WAV. Paths reach vibevoice.cpp's ANSI fopen: keep them ASCII.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+
+#include "server.hpp"
+#include "vibevoice_engine.hpp"
+#include "voices.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Options {
+    stvv::ModelKind kind   = stvv::ModelKind::Large15B;
+    std::string     models = "models";
+    std::string     voices = "voices";
+    std::string     host   = "0.0.0.0";
+    int             port   = 8095;
+};
+
+int usage(const char* why) {
+    if (why) std::fprintf(stderr, "%s\n", why);
+    std::fprintf(stderr,
+                 "usage: st-vibevoice-server [--model 1.5B|0.5B] [--models DIR] "
+                 "[--voices DIR] [--host ADDR] [--port N]\n");
+    return 2;
+}
+
+// Returns 0 when parsed, else the exit code.
+int parse(int argc, char** argv, Options& o) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "-h" || a == "--help") {
+            usage(nullptr);  // its code 2 is for a wrong call; help exits 1
+            return 1;
+        }
+        if (i + 1 >= argc) return usage(("missing value after " + a).c_str());
+        const std::string v = argv[++i];
+        if (a == "--model") {
+            if (v == "1.5B" || v == "1.5b") o.kind = stvv::ModelKind::Large15B;
+            else if (v == "0.5B" || v == "0.5b") o.kind = stvv::ModelKind::Realtime05B;
+            else return usage(("unknown model " + v + " (1.5B or 0.5B)").c_str());
+        } else if (a == "--models") {
+            o.models = v;
+        } else if (a == "--voices") {
+            o.voices = v;
+        } else if (a == "--host") {
+            o.host = v;
+        } else if (a == "--port") {
+            char* end = nullptr;
+            const long p = std::strtol(v.c_str(), &end, 10);
+            if (!end || *end || p < 1 || p > 65535) return usage(("bad port " + v).c_str());
+            o.port = static_cast<int>(p);
+        } else {
+            return usage(("unknown option " + a).c_str());
+        }
+    }
+    return 0;
+}
+
+bool need_file(const std::string& path) {
+    std::error_code ec;
+    if (fs::is_regular_file(path, ec)) return true;
+    std::fprintf(stderr, "missing %s: run the start script, which downloads it\n",
+                 path.c_str());
+    return false;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    Options o;
+    if (const int rc = parse(argc, argv, o)) return rc;
+
+    const bool        large = o.kind == stvv::ModelKind::Large15B;
+    const std::string model =
+        (fs::path(o.models) /
+         (large ? "vibevoice-1.5b-q8_0.gguf" : "vibevoice-realtime-0.5B-q8_0.gguf"))
+            .generic_string();
+    const std::string tokenizer = (fs::path(o.models) / "tokenizer.gguf").generic_string();
+    if (!need_file(model) || !need_file(tokenizer)) return 1;
+
+    std::error_code ec;
+    fs::create_directories("tmp", ec);
+    if (ec) {
+        std::fprintf(stderr, "cannot create tmp: %s\n", ec.message().c_str());
+        return 1;
+    }
+
+    std::printf("loading the %s model...\n", stvv::model_label(o.kind));
+    std::fflush(stdout);
+    stvv::VibeVoiceEngine engine("tmp");
+    if (const std::string err = engine.load(o.kind, model, tokenizer); !err.empty()) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 1;
+    }
+
+    // The 0.5B's voices are its voice-*.gguf files beside the model.
+    stvv::VoiceStore voices(o.kind, large ? o.voices : o.models);
+    stvv::HttpServer server(engine, voices, o.kind);
+    if (server.bind(o.host, o.port) < 0) {
+        std::fprintf(stderr, "cannot listen on %s:%d (is the server already running?)\n",
+                     o.host.c_str(), o.port);
+        return 1;
+    }
+    std::printf("VibeVoice %s ready: %zu voices, http://127.0.0.1:%d (Ctrl+C stops)\n",
+                stvv::model_label(o.kind), voices.list().size(), o.port);
+    std::fflush(stdout);
+    return server.listen() ? 0 : 1;
+}
