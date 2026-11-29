@@ -126,13 +126,24 @@ cmake --install build --config Release --prefix <folder>
 [--script start.sh|start.ps1]` checks a start script's download (start.sh
 when not named) against a local fake of Hugging Face.
 
+## What the zip bundles
+
+Beside the server in `bin/`:
+
+- ggml (`ggml*.dll`, `libggml*.so`): runs the model on the graphics card.
+- NVIDIA's cuBLAS and cuBLASLt (`cublas64_12.dll`, `cublasLt64_12.dll`;
+  `libcublas.so.12`, `libcublasLt.so.12`): no CUDA install needed, only the
+  NVIDIA driver.
+- libsoxr (`soxr.dll`, `libsoxr.so*`): resamples an added voice to 24 kHz.
+- Windows: Microsoft's Visual C++ runtime (`msvcp140.dll`,
+  `vcruntime140.dll`, `vcruntime140_1.dll`): the server runs without
+  Microsoft's Visual C++ Redistributable installed.
+
 ## Licences
 
-This server: MIT (`LICENSE`). Bundled: vibevoice.cpp, ggml, cpp-httplib and
-nlohmann/json (MIT, texts in `licenses/`); libsoxr (LGPL-2.1, a separate
-library in `bin/` with its text `soxr-COPYING.LGPL.txt` beside it); the
-starter voices (CC BY 4.0, `voices/CREDITS.txt`); in the release zips,
-NVIDIA's cuBLAS libraries in `bin/` (NVIDIA's licence,
-`licenses/NVIDIA-CUDA-LICENSE.txt`); in the Windows zip, Microsoft's Visual C++
-runtime DLLs in `bin/` (Microsoft's redistributable code). The model files are
-downloaded from Hugging Face under their own terms.
+This server: MIT (`LICENSE`). vibevoice.cpp, ggml, cpp-httplib and
+nlohmann/json: MIT, texts in `licenses/`. libsoxr: LGPL-2.1,
+`bin/soxr-COPYING.LGPL.txt`. cuBLAS: NVIDIA's licence,
+`licenses/NVIDIA-CUDA-LICENSE.txt`. Visual C++ runtime: Microsoft's
+redistributable code. Starter voices: CC BY 4.0, `voices/CREDITS.txt`. The
+model files are downloaded from Hugging Face under their own terms.
