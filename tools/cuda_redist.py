@@ -11,7 +11,9 @@ the runtime libraries the built server needs, copied beside it.
   python tools/cuda_redist.py bundle <toolkit folder> <installed folder>
       Every library in <installed folder>/bin needs (dumpbin /dependents on
       Windows, in the Visual Studio environment; readelf -d on Linux) that
-      the toolkit holds (bin/ on Windows, lib/ on Linux) is copied into
+      the toolkit holds (bin/ on Windows, lib/ on Linux) or, on Windows,
+      Visual Studio's C++ runtime folder (VCToolsRedistDir's
+      x64/Microsoft.VC*.CRT, never System32) holds is copied into
       bin/, its own dependencies followed. The driver (nvcuda.dll,
       libcuda.so.1) is not in the toolkit and stays the system's. NVIDIA's
       licence texts go to <installed folder>/licenses/. Prints each copy;
@@ -19,6 +21,7 @@ the runtime libraries the built server needs, copied beside it.
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -111,7 +114,9 @@ def dependencies(path):
 def bundle(toolkit, installed):
     toolkit, installed = Path(toolkit), Path(installed)
     bin_dir = installed / "bin"
-    source = toolkit / ("bin" if WINDOWS else "lib")
+    sources = [toolkit / ("bin" if WINDOWS else "lib")]
+    if WINDOWS:
+        sources += Path(os.environ["VCToolsRedistDir"]).glob("x64/Microsoft.VC*.CRT")
     pattern = "*.exe" if WINDOWS else "st-vibevoice-server"
     queue = [*bin_dir.glob(pattern), *bin_dir.glob("*.dll" if WINDOWS else "*.so*")]
     seen = {p.name.lower() for p in queue}
@@ -121,8 +126,8 @@ def bundle(toolkit, installed):
             if name.lower() in seen:
                 continue
             seen.add(name.lower())
-            found = source / name
-            if found.is_file():
+            found = next((d / name for d in sources if (d / name).is_file()), None)
+            if found:
                 # copy2 follows a symlink: the file lands under its soname.
                 shutil.copy2(found, bin_dir / name)
                 copied.append(name)

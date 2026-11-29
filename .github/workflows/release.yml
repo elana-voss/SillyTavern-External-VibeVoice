@@ -1,7 +1,8 @@
 # The release zips: SillyTavern-External-VibeVoice-v<version>-windows-x64.zip
 # and -linux-x64.zip, each the folder `cmake --install` makes (the server,
 # ggml's and libsoxr's libraries, start scripts, voices, licences) plus the
-# NVIDIA libraries the CUDA build loads, found by tools/cuda_redist.py from
+# NVIDIA libraries the CUDA build loads (on Windows also the Visual C++
+# runtime DLLs from Visual Studio's redistributable folder), found by tools/cuda_redist.py from
 # the built libraries' dependencies, with NVIDIA's licence text. <version>
 # is project()'s in CMakeLists.txt.
 # Run by hand (workflow_dispatch): builds both zips as the run's artifacts.
@@ -84,7 +85,8 @@ jobs:
       - name: Check the folder
         run: |
           $want = if ($IsWindows) {
-            "bin/st-vibevoice-server.exe", "bin/ggml-cuda.dll", "bin/cublas64_12.dll", "bin/cublasLt64_12.dll"
+            "bin/st-vibevoice-server.exe", "bin/ggml-cuda.dll", "bin/cublas64_12.dll", "bin/cublasLt64_12.dll",
+            "bin/msvcp140.dll", "bin/vcruntime140.dll", "bin/vcruntime140_1.dll"
           } else {
             "bin/st-vibevoice-server", "bin/libggml-cuda.so", "bin/libcublas.so.12", "bin/libcublasLt.so.12"
           }

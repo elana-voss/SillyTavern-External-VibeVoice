@@ -133,5 +133,6 @@ nlohmann/json (MIT, texts in `licenses/`); libsoxr (LGPL-2.1, a separate
 library in `bin/` with its text `soxr-COPYING.LGPL.txt` beside it); the
 starter voices (CC BY 4.0, `voices/CREDITS.txt`); in the release zips,
 NVIDIA's cuBLAS libraries in `bin/` (NVIDIA's licence,
-`licenses/NVIDIA-CUDA-LICENSE.txt`). The model files are
+`licenses/NVIDIA-CUDA-LICENSE.txt`); in the Windows zip, Microsoft's Visual C++
+runtime DLLs in `bin/` (Microsoft's redistributable code). The model files are
 downloaded from Hugging Face under their own terms.
