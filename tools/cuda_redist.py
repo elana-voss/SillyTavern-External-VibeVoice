@@ -5,7 +5,8 @@ the runtime libraries the built server needs, copied beside it.
   python tools/cuda_redist.py fetch <version> <folder> <component>...
       Reads redistrib_<version>.json, downloads each component's archive for
       this system, checks its sha256 and unpacks it into <folder> (one tree,
-      as an installed toolkit: bin/, include/, lib/). Each component's
+      as an installed toolkit: bin/, include/, lib/; on Linux also
+      targets/x86_64-linux/ linking to them, where nvcc looks). Each component's
       licence text goes to <folder>/licenses/<component>.txt.
 
   python tools/cuda_redist.py bundle <toolkit folder> <installed folder>
@@ -99,6 +100,14 @@ def fetch(version, folder, components):
         unpack(archive, folder, component)
         archive.unlink()
         print(f"{component} {version_of}")
+    if not WINDOWS:
+        # nvcc.profile looks in targets/x86_64-linux/{include,lib} (an
+        # installed toolkit's layout); the archives are flat.
+        target = folder / "targets" / "x86_64-linux"
+        target.mkdir(parents=True, exist_ok=True)
+        for name in ("include", "lib"):
+            if not (target / name).exists():
+                (target / name).symlink_to(Path("..", "..", name), target_is_directory=True)
 
 
 def dependencies(path):
