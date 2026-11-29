@@ -68,7 +68,11 @@ function Show-Bar([string]$name, [long]$have, [long]$size, [double]$rate) {
 function Get-Download([string]$url, [string]$name, [long]$size) {
     $dest = Join-Path $root "models\$name"
     if (Test-Path -LiteralPath $dest) {
-        if ((Get-Item -LiteralPath $dest).Length -eq $size) { return $true }
+        # opened, a symbolic link counts by its target (Get-Item's Length is 0 for a link)
+        $f = [System.IO.File]::OpenRead($dest)
+        $have = $f.Length
+        $f.Close()
+        if ($have -eq $size) { return $true }
         Write-Host "models\$name has the wrong size; delete it and start again."
         return $false
     }

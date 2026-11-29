@@ -13,7 +13,9 @@ requests at about 1 MB/s. Cases, each a fresh folder:
           "Range: bytes=<.part size>-" and end with the tokenizer complete,
           the bar (percent, a time left, "done") drawn, HF_TOKEN sent as Bearer;
   429     the fake answers 429: the user is told to wait or set HF_TOKEN;
-  401     the fake answers 401: the user is told to check HF_TOKEN.
+  401     the fake answers 401: the user is told to check HF_TOKEN;
+  symlink both models are symbolic links into models/: they count as present
+          (measured by their target), nothing is fetched.
 The table goes to download_check.txt in the system temp folder; at most a
 few summary lines are printed. Exit code 0 when every case passed.
 """
@@ -104,20 +106,30 @@ def run_script(script, folder, endpoint):
     return p.returncode, p.stdout + p.stderr
 
 
-def folder_for(large, script):
+def folder_for(large, script, link=os.link):
     # beside FILE: a hard link needs the same drive
     d = tempfile.mkdtemp(prefix="stvv-dl-", dir=os.path.dirname(os.path.abspath(large)))
     shutil.copy(os.path.join(ROOT, "scripts", script), d)
     with open(os.path.join(d, "settings.txt"), "w") as f:
         f.write("model=1.5B\n")
     os.makedirs(os.path.join(d, "models"))
-    os.link(large, os.path.join(d, "models", MODEL))
+    link(os.path.abspath(large), os.path.join(d, "models", MODEL))
     return d
 
 
 def check(models, large, script, fake, port, mode):
     fake.mode = mode
     fake.requests.clear()
+    if mode == "symlink":
+        d = folder_for(large, script, os.symlink)
+        try:
+            os.symlink(os.path.abspath(os.path.join(models, TOKENIZER)),
+                       os.path.join(d, "models", TOKENIZER))
+            rc, out = run_script(script, d, f"http://127.0.0.1:{port}")
+            ok = "wrong size" not in out and not fake.requests
+            return ok, f"rc={rc} requests={len(fake.requests)} told: {out.strip().splitlines()[-1:]}"
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
     d = folder_for(large, script)
     part = os.path.join(d, "models", TOKENIZER + ".part")
     dest = os.path.join(d, "models", TOKENIZER)
@@ -157,7 +169,8 @@ def main():
     port = fake.server_address[1]
     threading.Thread(target=fake.serve_forever, daemon=True).start()
     lines, failed = [], 0
-    for mode in ("resume", "429", "401"):
+    modes = ("resume", "429", "401", "symlink")
+    for mode in modes:
         ok, detail = check(a.models, a.large, a.script, fake, port, mode)
         failed += not ok
         lines.append(f"{a.script} {mode}: {'PASS' if ok else 'FAIL'} {detail}")
@@ -167,7 +180,7 @@ def main():
         f.write("\n".join(lines) + "\n")
     for ln in lines:
         print(ln[:300])
-    print(f"{3 - failed}/3 passed; table appended to {report}")
+    print(f"{len(modes) - failed}/{len(modes)} passed; table appended to {report}")
     return 1 if failed else 0
 
 
