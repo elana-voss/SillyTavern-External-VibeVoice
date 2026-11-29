@@ -41,7 +41,7 @@ else
     files+=("$small/voice-en-Emma.gguf voice-en-Emma.gguf 6647168")
 fi
 
-size_of() { stat -c %s "$1" 2>/dev/null || echo 0; }
+size_of() { stat -L -c %s "$1" 2>/dev/null || echo 0; }  # -L: a model linked into models/ counts by its target
 
 human() {  # bytes -> "1.23 GB" or "45.6 MB"
     awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.2f GB", b / 1073741824;
