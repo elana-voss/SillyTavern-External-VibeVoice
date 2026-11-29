@@ -50,8 +50,7 @@ std::string VibeVoiceEngine::load(ModelKind kind, const std::string& model_path,
     std::lock_guard<std::mutex> lk(mu_);
     t_last_error.clear();
     kind_ = kind;
-    const int rc = vv_capi_load(model_path.c_str(), nullptr, tokenizer_path.c_str(),
-                                nullptr, 0);
+    const int rc = vv_capi_load(model_path.c_str(), tokenizer_path.c_str(), nullptr, 0);
     return rc == 0 ? std::string() : failure("loading the model", rc);
 }
 
