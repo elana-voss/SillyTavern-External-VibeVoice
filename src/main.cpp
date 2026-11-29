@@ -5,15 +5,19 @@
 //                       [--host 0.0.0.0] [--port 8095]
 //
 // The start scripts run it from the server folder, so the default folders
-// are relative to it: models/ holds tokenizer.gguf and the model (and the
-// 0.5B's voice-*.gguf), voices/ the 1.5B's WAV voices, tmp/ the render's
-// temp WAV. Paths reach vibevoice.cpp's ANSI fopen: keep them ASCII.
+// are relative to it: models.txt names the tokenizer and the model files
+// (model_files.hpp), models/ holds them (and the 0.5B's voice-*.gguf),
+// voices/ the 1.5B's WAV voices, tmp/ the render's temp WAV. Paths reach
+// vibevoice.cpp's ANSI fopen: keep them ASCII.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
+#include "model_files.hpp"
 #include "server.hpp"
 #include "vibevoice_engine.hpp"
 #include "voices.hpp"
@@ -84,12 +88,21 @@ int main(int argc, char** argv) {
     Options o;
     if (const int rc = parse(argc, argv, o)) return rc;
 
-    const bool        large = o.kind == stvv::ModelKind::Large15B;
-    const std::string model =
-        (fs::path(o.models) /
-         (large ? "vibevoice-1.5b-q8_0.gguf" : "vibevoice-realtime-0.5B-q8_0.gguf"))
-            .generic_string();
-    const std::string tokenizer = (fs::path(o.models) / "tokenizer.gguf").generic_string();
+    const bool    large = o.kind == stvv::ModelKind::Large15B;
+    std::ifstream list_file("models.txt");
+    if (!list_file) {
+        std::fprintf(stderr, "missing models.txt: unpack the zip again\n");
+        return 1;
+    }
+    std::ostringstream list;
+    list << list_file.rdbuf();
+    stvv::ModelFiles files;
+    if (const std::string err = stvv::model_files(list.str(), o.kind, files); !err.empty()) {
+        std::fprintf(stderr, "%s: unpack the zip again\n", err.c_str());
+        return 1;
+    }
+    const std::string model     = (fs::path(o.models) / files.model).generic_string();
+    const std::string tokenizer = (fs::path(o.models) / files.tokenizer).generic_string();
     if (!need_file(model) || !need_file(tokenizer)) return 1;
 
     std::error_code ec;

@@ -1,0 +1,24 @@
+# The server's tests at every push and pull request: stvv-tests (the HTTP
+# API, the voice folder, the WAV header and the models list, against a fake
+# engine, no model) and layers (tests/layers.cmake), both by ctest. No CUDA:
+# only stvv-tests is built, which links no vibevoice.cpp code; configuring
+# still fetches vibevoice.cpp, cpp-httplib, nlohmann/json and doctest at
+# their pinned commits. Ubuntu only: the tests touch nothing Windows-only.
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cmake -B build -DSTVV_BUILD_TESTS=ON
+      - run: cmake --build build --target stvv-tests -j 4
+      - run: ctest --test-dir build --output-on-failure

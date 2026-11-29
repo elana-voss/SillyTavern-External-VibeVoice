@@ -61,7 +61,8 @@ FetchContent_MakeAvailable(nlohmann_json vibevoice httplib)
 # The HTTP API and the voice folder; no model behind them, so the tests
 # link it with a fake engine. cpp-httplib and nlohmann/json stay private to
 # it: server.cpp alone names them.
-add_library(stvv_core STATIC src/server.cpp src/voices.cpp src/wav_header.cpp)
+add_library(stvv_core STATIC src/server.cpp src/voices.cpp src/wav_header.cpp
+            src/model_files.cpp)
 target_include_directories(stvv_core PUBLIC src)
 target_link_libraries(stvv_core PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
 
@@ -76,7 +77,10 @@ if(STVV_BUILD_TESTS)
     FetchContent_MakeAvailable(doctest)
     enable_testing()
     add_executable(stvv-tests tests/test_main.cpp tests/test_voices.cpp tests/test_server.cpp
-                   tests/test_wav_header.cpp)
+                   tests/test_wav_header.cpp tests/test_model_files.cpp)
+    # test_model_files reads the shipped list itself.
+    target_compile_definitions(stvv-tests PRIVATE
+                               STVV_MODELS_LIST="${CMAKE_SOURCE_DIR}/scripts/models.txt")
     # The server's tests talk HTTP and JSON to it.
     target_link_libraries(stvv-tests PRIVATE stvv_core doctest::doctest httplib::httplib
                           nlohmann_json::nlohmann_json)
