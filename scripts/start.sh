@@ -63,14 +63,19 @@ bar() {  # name have size rate(bytes/s)
     elif [ "$rate" -gt 0 ]; then left="$(clock $(((size - have) / rate))) left"; fi
     local fill
     fill="$(printf '%*s' "$done" '' | tr ' ' '#')$(printf '%*s' $((width - done)) '' | tr ' ' '-')"
-    printf '\r%-100s' "$name [$fill] $(printf '%3d' "$pct")%  $(human "$have") / $(human "$size")  $left"
+    local text="$name [$fill] $(printf '%3d' "$pct")%  $(human "$have") / $(human "$size")  $left"
+    # padded to the longest line drawn for this file, so a shorter one leaves no letters behind
+    [ "${#text}" -gt "$bar_w" ] && bar_w=${#text}
+    printf '\r%-*s' "$bar_w" "$text"
 }
 
 curl_pid=""
+bar_w=0  # the longest bar line of the current file
 trap '[ -n "$curl_pid" ] && kill "$curl_pid" 2>/dev/null; echo; echo "Stopped; start again to resume."; exit 1' INT TERM
 
 download() {  # url name size; returns 0 when models/name is complete
     local url=$1 name=$2 size=$3
+    bar_w=0
     local dest="models/$name" part="models/$name.part"
     if [ -f "$dest" ]; then
         [ "$(size_of "$dest")" -eq "$size" ] && return 0

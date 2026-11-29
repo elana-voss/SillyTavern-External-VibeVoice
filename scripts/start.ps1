@@ -69,10 +69,13 @@ function Show-Bar([string]$name, [long]$have, [long]$size, [double]$rate) {
     $bar = ('#' * $done) + ('-' * ($width - $done))
     $left = if ($have -ge $size) { 'done' } elseif ($rate -gt 0) { (Format-Time (($size - $have) / $rate)) + ' left' } else { '--:-- left' }
     $text = '{0} [{1}] {2,3:N0}%  {3} / {4}  {5}' -f $name, $bar, ($frac * 100), (Format-Size $have), (Format-Size $size), $left
-    Write-Host -NoNewline ("`r" + $text.PadRight(100))
+    # padded to the longest line drawn for this file, so a shorter one leaves no letters behind
+    $script:barWidth = [Math]::Max($script:barWidth, $text.Length)
+    Write-Host -NoNewline ("`r" + $text.PadRight($script:barWidth))
 }
 
 function Get-Download([string]$url, [string]$name, [long]$size) {
+    $script:barWidth = 0
     $dest = Join-Path $root "models\$name"
     if (Test-Path -LiteralPath $dest) {
         # opened, a symbolic link counts by its target (Get-Item's Length is 0 for a link)
