@@ -135,7 +135,7 @@ its libraries, `voices/` and `licenses/`. `-DSTVV_BUILD_TESTS=ON` builds
 layers check, as GitHub does at every push. `python tools/download_check.py
 --models DIR --large FILE [--script start.sh|start.ps1]` checks a start
 script's download (start.sh when not named) against a local fake of Hugging
-Face: resume, 429, 401, symlink, lowercase, list.
+Face: resume, 429, 401, symlink, lowercase, list, crlf.
 
 ## What the zip bundles
 
