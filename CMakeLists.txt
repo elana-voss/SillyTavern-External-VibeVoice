@@ -36,7 +36,7 @@ include(FetchContent)
 set(VIBEVOICE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(vibevoice
     GIT_REPOSITORY https://github.com/elana-voss/vibevoice.cpp.git
-    GIT_TAG        c1acdd45c3c5d2eff3288dcd8091e37086a5c639
+    GIT_TAG        87e0852fb898a81fe256d6eff52b26e9f784f70f
     GIT_SUBMODULES third_party/ggml
     EXCLUDE_FROM_ALL)
 
