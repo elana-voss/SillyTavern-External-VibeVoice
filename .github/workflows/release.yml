@@ -2,9 +2,11 @@
 # and -linux-x64.zip, each the folder `cmake --install` makes (the server,
 # ggml's and libsoxr's libraries, start scripts, voices, licences) plus the
 # NVIDIA libraries the CUDA build loads (on Windows also the Visual C++
-# runtime DLLs from Visual Studio's redistributable folder), found by tools/cuda_redist.py from
-# the built libraries' dependencies, with NVIDIA's licence text. <version>
-# is project()'s in CMakeLists.txt.
+# runtime DLLs, OpenMP's vcomp140.dll among them, from Visual Studio's
+# redistributable folders), found by tools/cuda_redist.py from the built
+# libraries' dependencies, with NVIDIA's licence text; bundle fails on a
+# dependency it finds neither there nor among the system's own libraries.
+# <version> is project()'s in CMakeLists.txt.
 # Run by hand (workflow_dispatch): builds both zips as the run's artifacts
 # (kept 90 days), to be tested.
 # A pushed tag v*: builds nothing. The tag is checked against that version,
@@ -12,10 +14,12 @@
 # GitHub release with their SHA256SUMS, so the release holds the tested files.
 # CUDA 12.8 from NVIDIA's redistributable archives; ggml's own default CUDA
 # architectures (none passed); GGML_NATIVE off, so the CPU code needs AVX2,
-# not the runner's CPU. ccache keeps the compiled objects per system, CUDA
-# version and vibevoice.cpp commit. Windows builds on windows-2022, the image with
-# Visual Studio 2022 (windows-2025 carries a newer one CUDA 12.8 refuses);
-# Linux on Ubuntu 24.04 (glibc 2.39).
+# not the runner's CPU. ccache keeps the compiled objects per system (on
+# Linux per runner image), CUDA version and vibevoice.cpp commit. Windows
+# builds on windows-2022, the image with Visual Studio 2022 (windows-2025
+# carries a newer one CUDA 12.8 refuses), with OpenMP; Linux on Ubuntu 22.04,
+# the oldest x64 Ubuntu runner offered, so the server needs glibc 2.35 or
+# later, with GGML_OPENMP off (ggml's own thread pool, no libgomp needed).
 name: release
 
 on:
@@ -38,8 +42,12 @@ jobs:
         include:
           - runner: windows-2022
             system: windows
-          - runner: ubuntu-24.04
+            cache: windows
+            options: ""
+          - runner: ubuntu-22.04
             system: linux
+            cache: linux-ubuntu-22.04
+            options: -DGGML_OPENMP=OFF
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     defaults:
@@ -78,13 +86,13 @@ jobs:
       # too; the next manual run restores the newest cache saved under this key.
       - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
         with:
-          key: ${{ matrix.system }}-cuda${{ env.CUDA_VERSION }}-vibevoice-${{ env.VV_COMMIT }}
+          key: ${{ matrix.cache }}-cuda${{ env.CUDA_VERSION }}-vibevoice-${{ env.VV_COMMIT }}
           max-size: 2G
       - name: Configure
         run: >-
           cmake -B build -G Ninja -DVIBEVOICE_GGML_CUDA=ON -DGGML_NATIVE=OFF -DSTVV_BUILD_TESTS=ON
           -DGGML_CCACHE=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache ${{ matrix.options }}
       - name: Build
         run: |
           cmake --build build -j 4
@@ -102,7 +110,7 @@ jobs:
         run: |
           $want = if ($IsWindows) {
             "bin/st-vibevoice-server.exe", "bin/ggml-cuda.dll", "bin/cublas64_12.dll", "bin/cublasLt64_12.dll",
-            "bin/msvcp140.dll", "bin/vcruntime140.dll", "bin/vcruntime140_1.dll"
+            "bin/msvcp140.dll", "bin/vcruntime140.dll", "bin/vcruntime140_1.dll", "bin/vcomp140.dll"
           } else {
             "bin/st-vibevoice-server", "bin/libggml-cuda.so", "bin/libcublas.so.12", "bin/libcublasLt.so.12"
           }

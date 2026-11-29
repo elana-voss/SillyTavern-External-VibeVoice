@@ -13,12 +13,14 @@ the runtime libraries the built server needs, copied beside it.
       Every library in <installed folder>/bin needs (dumpbin /dependents on
       Windows, in the Visual Studio environment; readelf -d on Linux) that
       the toolkit holds (bin/ on Windows, lib/ on Linux) or, on Windows,
-      Visual Studio's C++ runtime folder (VCToolsRedistDir's
-      x64/Microsoft.VC*.CRT, never System32) holds is copied into
-      bin/, its own dependencies followed. The driver (nvcuda.dll,
-      libcuda.so.1) is not in the toolkit and stays the system's. NVIDIA's
-      licence texts go to <installed folder>/licenses/. Prints each copy;
-      exits 1 when nothing was copied.
+      Visual Studio's C++ runtime folders (VCToolsRedistDir's
+      x64/Microsoft.VC*.CRT and x64/Microsoft.VC*.OpenMP, never System32)
+      hold is copied into bin/, its own dependencies followed. The system's
+      own libraries (SYSTEM_DLLS, SYSTEM_SOS; the driver's nvcuda.dll and
+      libcuda.so.1 among them) stay the system's. NVIDIA's licence texts go
+      to <installed folder>/licenses/. Prints each copy; exits 1 naming any
+      library found neither in those folders nor among the system's, or
+      when nothing was copied.
 """
 import hashlib
 import json
@@ -35,6 +37,24 @@ from pathlib import Path
 BASE = "https://developer.download.nvidia.com/compute/cuda/redist/"
 WINDOWS = sys.platform == "win32"
 PLATFORM = "windows-x86_64" if WINDOWS else "linux-x86_64"
+# The system's own libraries, never bundled: Windows' DLLs (and its api-ms-win-*
+# and ext-ms-win-* sets) with the driver's nvcuda.dll; glibc's, the GCC
+# runtime every Linux has, the kernel's vdso and the driver's libcuda.so.1.
+SYSTEM_DLLS = {"kernel32.dll", "advapi32.dll", "ws2_32.dll", "ntdll.dll", "user32.dll",
+               "gdi32.dll", "shell32.dll", "ole32.dll", "oleaut32.dll", "bcrypt.dll",
+               "crypt32.dll", "version.dll", "shlwapi.dll", "psapi.dll", "dbghelp.dll",
+               "setupapi.dll", "iphlpapi.dll", "winmm.dll", "nvcuda.dll"}
+SYSTEM_DLL_PREFIXES = ("api-ms-win-", "ext-ms-win-")
+SYSTEM_SOS = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1",
+              "ld-linux-x86-64.so.2", "libstdc++.so.6", "libgcc_s.so.1",
+              "linux-vdso.so.1", "libcuda.so.1"}
+
+
+def is_system(name):
+    if WINDOWS:
+        name = name.lower()
+        return name in SYSTEM_DLLS or name.startswith(SYSTEM_DLL_PREFIXES)
+    return name in SYSTEM_SOS
 
 
 def download(url, dest, sha256):
@@ -125,11 +145,12 @@ def bundle(toolkit, installed):
     bin_dir = installed / "bin"
     sources = [toolkit / ("bin" if WINDOWS else "lib")]
     if WINDOWS:
-        sources += Path(os.environ["VCToolsRedistDir"]).glob("x64/Microsoft.VC*.CRT")
+        redist = Path(os.environ["VCToolsRedistDir"])
+        sources += [*redist.glob("x64/Microsoft.VC*.CRT"), *redist.glob("x64/Microsoft.VC*.OpenMP")]
     pattern = "*.exe" if WINDOWS else "st-vibevoice-server"
     queue = [*bin_dir.glob(pattern), *bin_dir.glob("*.dll" if WINDOWS else "*.so*")]
     seen = {p.name.lower() for p in queue}
-    copied = []
+    copied, unfound = [], []
     while queue:
         for name in sorted(dependencies(queue.pop())):
             if name.lower() in seen:
@@ -141,6 +162,11 @@ def bundle(toolkit, installed):
                 shutil.copy2(found, bin_dir / name)
                 copied.append(name)
                 queue.append(bin_dir / name)
+            elif not is_system(name):
+                unfound.append(name)
+    if unfound:
+        sys.exit(f"needed, found neither in {', '.join(map(str, sources))} "
+                 f"nor among the system's libraries: {', '.join(unfound)}")
     if not copied:
         sys.exit("no library of the toolkit is needed: was the build made with CUDA?")
     texts = {p.read_bytes() for p in (toolkit / "licenses").glob("*.txt")}
