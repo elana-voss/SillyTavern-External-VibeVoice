@@ -15,7 +15,9 @@
 # CUDA 12.8 from NVIDIA's redistributable archives; ggml's own default CUDA
 # architectures (none passed); GGML_NATIVE off, so the CPU code needs AVX2,
 # not the runner's CPU. ccache keeps the compiled objects per system (on
-# Linux per runner image), CUDA version and vibevoice.cpp commit. Windows
+# Linux per runner image) and CUDA version; ccache's own hashes tell a
+# changed source from an unchanged one, so a new vibevoice.cpp commit
+# recompiles only what it changed. Windows
 # builds on windows-2022, the image with Visual Studio 2022 (windows-2025
 # carries a newer one CUDA 12.8 refuses), with OpenMP; Linux on Ubuntu 22.04,
 # the oldest x64 Ubuntu runner offered, so the server needs glibc 2.35 or
@@ -60,9 +62,6 @@ jobs:
           $version = "v" + ((Select-String -Path CMakeLists.txt -Pattern '^project\(\S+ VERSION ([0-9.]+)').Matches[0].Groups[1].Value)
           "NAME=SillyTavern-External-VibeVoice-$version-${{ matrix.system }}-x64" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "PY=$(if ($IsWindows) { 'python' } else { 'python3' })" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          $vv = (Select-String -Path CMakeLists.txt -Pattern '^\s*GIT_TAG\s+([0-9a-f]{40})').Matches[0].Groups[1].Value
-          if (-not $vv) { throw "no pinned vibevoice.cpp commit in CMakeLists.txt" }
-          "VV_COMMIT=$vv" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: CUDA ${{ env.CUDA_VERSION }} (NVIDIA's redistributable archives)
         run: |
           $cuda = Join-Path $env:RUNNER_TEMP cuda
@@ -86,7 +85,7 @@ jobs:
       # too; the next manual run restores the newest cache saved under this key.
       - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
         with:
-          key: ${{ matrix.cache }}-cuda${{ env.CUDA_VERSION }}-vibevoice-${{ env.VV_COMMIT }}
+          key: ${{ matrix.cache }}-cuda${{ env.CUDA_VERSION }}
           max-size: 2G
       - name: Configure
         run: >-

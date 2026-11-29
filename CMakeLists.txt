@@ -16,7 +16,7 @@ cmake_minimum_required(VERSION 3.28)
 if(NOT DEFINED CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type")
 endif()
-project(SillyTavernExternalVibeVoice VERSION 0.1.0 LANGUAGES C CXX)
+project(SillyTavernExternalVibeVoice VERSION 0.1.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # $<0:> keeps a multi-config generator from adding a Release/ or Debug/
@@ -36,7 +36,7 @@ include(FetchContent)
 set(VIBEVOICE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(vibevoice
     GIT_REPOSITORY https://github.com/elana-voss/vibevoice.cpp.git
-    GIT_TAG        687eb5aad6d3eba6ce0e429d318ce2bb0cf2ba81
+    GIT_TAG        c0b4f899bd6705606826846783c43a966764579f
     GIT_SUBMODULES third_party/ggml
     EXCLUDE_FROM_ALL)
 
