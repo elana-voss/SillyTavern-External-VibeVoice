@@ -11,8 +11,11 @@ voices in a dropdown and adds new voices from a WAV file.
 
 1. Download the zip for your system (Windows or Linux) from this repo's
    Releases page and unpack it into a folder of your choice. The path should
-   hold only ASCII characters (no umlauts or accents). Until a release is
-   published, build it yourself (see "Build from source").
+   hold only ASCII characters (no umlauts or accents). The download is
+   about 0.7 GB on Windows and 0.8 GB on Linux; unpacked, about 1.0 GB and
+   1.1 GB, mostly NVIDIA's cuBLASLt. It needs an NVIDIA graphics card with
+   its driver and a CPU with AVX2; on Linux glibc 2.35 or later (Ubuntu
+   22.04, Debian 12 or later).
 2. Start it: `start.bat` on Windows (double-click), `./start.sh` on Linux.
 3. The first start asks for the model:
    - **1.5B** (default): the better voice; any WAV file of a few seconds of
@@ -28,6 +31,10 @@ voices in a dropdown and adds new voices from a WAV file.
    close the window (or press Ctrl+C) and listens on port 8095:
    `http://127.0.0.1:8095` on this computer, `http://<this computer's
    address>:8095` from other devices on your home network, such as a phone.
+   For another device to reach it, the firewall must let port 8095 through:
+   on Windows, allow the server when Windows asks at its first start
+   (private networks); on Linux with a firewall, open the port (for example
+   `sudo ufw allow 8095/tcp`).
 5. Install the extension in SillyTavern: Extensions (the cubes icon),
    Install extension, enter
    `https://github.com/elana-voss/SillyTavern-Extension-VibeVoice`, Install.
@@ -91,7 +98,7 @@ Every answer allows any browser origin (CORS `*`, `OPTIONS` answered with
 
 | Request | Answer |
 |---|---|
-| `GET /status` | `{"model": "1.5B", "voices": 4, "uploads": true}` |
+| `GET /status` | `{"model": "1.5B", "voices": 4, "uploads": true, "max_request_bytes": 67108864, "max_waiting_renders": 3, "max_voice_seconds": 60, "max_name_chars": 64}`: the largest request in bytes, the renders that may wait, the longest added voice in seconds, the longest voice name |
 | `GET /voices` | `[{"name": "VCTK-p225-woman", "voice_id": "VCTK-p225-woman"}, ...]` |
 | `POST /render`, JSON `{"text": "...", "voice": "<voice_id>"}` | `audio/wav` |
 | `POST /voices`, multipart form: field `name`, file `file` (WAV) | 201 `{"name": "...", "voice_id": "..."}` |
@@ -131,19 +138,21 @@ when not named) against a local fake of Hugging Face.
 Beside the server in `bin/`:
 
 - ggml (`ggml*.dll`, `libggml*.so`): runs the model on the graphics card.
-- NVIDIA's cuBLAS and cuBLASLt (`cublas64_12.dll`, `cublasLt64_12.dll`;
+- NVIDIA's CUDA runtime, cuBLAS and cuBLASLt (`cudart64_12.dll`,
+  `cublas64_12.dll`, `cublasLt64_12.dll`; `libcudart.so.12`,
   `libcublas.so.12`, `libcublasLt.so.12`): no CUDA install needed, only the
   NVIDIA driver.
 - libsoxr (`soxr.dll`, `libsoxr.so*`): resamples an added voice to 24 kHz.
 - Windows: Microsoft's Visual C++ runtime (`msvcp140.dll`,
-  `vcruntime140.dll`, `vcruntime140_1.dll`): the server runs without
+  `vcruntime140.dll`, `vcruntime140_1.dll`, and `vcomp140.dll`, its OpenMP
+  runtime, with which ggml spreads work over the CPU cores): the server runs without
   Microsoft's Visual C++ Redistributable installed.
 
 ## Licences
 
 This server: MIT (`LICENSE`). vibevoice.cpp, ggml, cpp-httplib and
 nlohmann/json: MIT, texts in `licenses/`. libsoxr: LGPL-2.1,
-`bin/soxr-COPYING.LGPL.txt`. cuBLAS: NVIDIA's licence,
-`licenses/NVIDIA-CUDA-LICENSE.txt`. Visual C++ runtime: Microsoft's
+`bin/soxr-COPYING.LGPL.txt`. CUDA runtime, cuBLAS and cuBLASLt: NVIDIA's licence,
+`licenses/NVIDIA-CUDA-LICENSE.txt`. Visual C++ runtime (OpenMP included): Microsoft's
 redistributable code. Starter voices: CC BY 4.0, `voices/CREDITS.txt`. The
 model files are downloaded from Hugging Face under their own terms.
