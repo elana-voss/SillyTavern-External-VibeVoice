@@ -5,12 +5,15 @@
 # runtime DLLs from Visual Studio's redistributable folder), found by tools/cuda_redist.py from
 # the built libraries' dependencies, with NVIDIA's licence text. <version>
 # is project()'s in CMakeLists.txt.
-# Run by hand (workflow_dispatch): builds both zips as the run's artifacts.
-# A pushed tag v*: the same, the tag checked against that version, then a
-# GitHub release with both zips and their SHA256SUMS.
+# Run by hand (workflow_dispatch): builds both zips as the run's artifacts
+# (kept 90 days), to be tested.
+# A pushed tag v*: builds nothing. The tag is checked against that version,
+# then the zips of the successful manual run on the tag's commit become the
+# GitHub release with their SHA256SUMS, so the release holds the tested files.
 # CUDA 12.8 from NVIDIA's redistributable archives; ggml's own default CUDA
 # architectures (none passed); GGML_NATIVE off, so the CPU code needs AVX2,
-# not the runner's CPU. Windows builds on windows-2022, the image with
+# not the runner's CPU. ccache keeps the compiled objects per system, CUDA
+# version and vibevoice.cpp commit. Windows builds on windows-2022, the image with
 # Visual Studio 2022 (windows-2025 carries a newer one CUDA 12.8 refuses);
 # Linux on Ubuntu 24.04 (glibc 2.39).
 name: release
@@ -28,6 +31,7 @@ env:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -43,14 +47,14 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Name of the zip (a tag must match the version)
+      - name: Name of the zip
         run: |
           $version = "v" + ((Select-String -Path CMakeLists.txt -Pattern '^project\(\S+ VERSION ([0-9.]+)').Matches[0].Groups[1].Value)
-          if ($env:GITHUB_REF -like "refs/tags/*" -and $env:GITHUB_REF_NAME -ne $version) {
-            throw "tag $env:GITHUB_REF_NAME, CMakeLists.txt says $version"
-          }
           "NAME=SillyTavern-External-VibeVoice-$version-${{ matrix.system }}-x64" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "PY=$(if ($IsWindows) { 'python' } else { 'python3' })" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          $vv = (Select-String -Path CMakeLists.txt -Pattern '^\s*GIT_TAG\s+([0-9a-f]{40})').Matches[0].Groups[1].Value
+          if (-not $vv) { throw "no pinned vibevoice.cpp commit in CMakeLists.txt" }
+          "VV_COMMIT=$vv" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: CUDA ${{ env.CUDA_VERSION }} (NVIDIA's redistributable archives)
         run: |
           $cuda = Join-Path $env:RUNNER_TEMP cuda
@@ -70,10 +74,22 @@ jobs:
       - name: Ninja and zip
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build zip
+      # Saved in the action's post step, which runs when a later step fails
+      # too; the next manual run restores the newest cache saved under this key.
+      - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+        with:
+          key: ${{ matrix.system }}-cuda${{ env.CUDA_VERSION }}-vibevoice-${{ env.VV_COMMIT }}
+          max-size: 2G
       - name: Configure
-        run: cmake -B build -G Ninja -DVIBEVOICE_GGML_CUDA=ON -DGGML_NATIVE=OFF -DSTVV_BUILD_TESTS=ON
+        run: >-
+          cmake -B build -G Ninja -DVIBEVOICE_GGML_CUDA=ON -DGGML_NATIVE=OFF -DSTVV_BUILD_TESTS=ON
+          -DGGML_CCACHE=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache
       - name: Build
-        run: cmake --build build -j 4
+        run: |
+          cmake --build build -j 4
+          if ($LASTEXITCODE) { exit 1 }
+          ccache --show-stats
       - name: Test (no model, no card)
         run: ctest --test-dir build --output-on-failure
       - name: Install, NVIDIA's libraries beside the server
@@ -107,17 +123,39 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          merge-multiple: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag must match the version
+        run: |
+          version=v$(sed -n 's/^project([^ ]* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, CMakeLists.txt says $version"; exit 1
+          fi
+      - name: The zips of the manual run on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --commit "$GITHUB_SHA" \
+            --event workflow_dispatch --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -z "$run" ]; then
+            echo "::error::no successful manual run on $GITHUB_SHA: run the workflow on this commit first"; exit 1
+          fi
+          mkdir zips
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --dir zips
+          find zips -name '*.zip' -exec mv {} . \;
+          for system in windows linux; do
+            test -f "SillyTavern-External-VibeVoice-$GITHUB_REF_NAME-$system-x64.zip" ||
+              { echo "::error::run $run has no $system zip for $GITHUB_REF_NAME"; exit 1; }
+          done
+          echo "zips of run $run"
       - name: Release with the zips
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum SillyTavern-External-VibeVoice-*.zip > SHA256SUMS
+          cat SHA256SUMS
           gh release create "$GITHUB_REF_NAME" SillyTavern-External-VibeVoice-*.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
