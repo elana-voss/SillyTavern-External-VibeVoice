@@ -3,3 +3,4 @@ build/
 /models/
 settings.txt
 *.part
+__pycache__/

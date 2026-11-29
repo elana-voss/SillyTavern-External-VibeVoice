@@ -131,5 +131,7 @@ when not named) against a local fake of Hugging Face.
 This server: MIT (`LICENSE`). Bundled: vibevoice.cpp, ggml, cpp-httplib and
 nlohmann/json (MIT, texts in `licenses/`); libsoxr (LGPL-2.1, a separate
 library in `bin/` with its text `soxr-COPYING.LGPL.txt` beside it); the
-starter voices (CC BY 4.0, `voices/CREDITS.txt`). The model files are
+starter voices (CC BY 4.0, `voices/CREDITS.txt`); in the release zips,
+NVIDIA's cuBLAS libraries in `bin/` (NVIDIA's licence,
+`licenses/NVIDIA-CUDA-LICENSE.txt`). The model files are
 downloaded from Hugging Face under their own terms.
