@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # start.sh - starts the VibeVoice server for SillyTavern on Linux: the first
 # time it asks for the model (saved in settings.txt), then downloads what that
-# model needs into models/ with curl: each file to <file>.part, resumed where
+# model needs (models.txt lists it) into models/ with curl: each file to <file>.part, resumed where
 # it stopped (-C -), renamed when complete, with a bar showing percent and
 # time left. HF_TOKEN, when set, is sent as "Authorization: Bearer";
 # HF_ENDPOINT replaces https://huggingface.co (a mirror). Then the server
@@ -11,8 +11,6 @@ cd "$(dirname "$0")" || exit 1
 
 endpoint="${HF_ENDPOINT:-https://huggingface.co}"
 endpoint="${endpoint%/}"
-small="$endpoint/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9"
-large="$endpoint/audio-cpp/audio.cpp-gguf/resolve/260c7cdefe0c7508190235869deae079782dd5e4/VibeVoice-1.5B-GGUF"
 
 # ---------- the model ----------
 if [ ! -f settings.txt ]; then
@@ -33,15 +31,17 @@ if [ "$model" != "1.5B" ] && [ "$model" != "0.5B" ]; then
     exit 1
 fi
 
-# ---------- what it needs: url file size-in-bytes ----------
-files=("$small/tokenizer.gguf tokenizer.gguf 5922368")
-if [ "$model" = "1.5B" ]; then
-    files+=("$large/vibevoice-1.5b-q8_0.gguf vibevoice-1.5b-q8_0.gguf 3224706114")
-else
-    files+=("$small/vibevoice-realtime-0.5B-q8_0.gguf vibevoice-realtime-0.5B-q8_0.gguf 1699832128")
-    files+=("$small/voice-en-Carter_man.gguf voice-en-Carter_man.gguf 8472448")
-    files+=("$small/voice-en-Emma.gguf voice-en-Emma.gguf 6647168")
-fi
+# ---------- what it needs: url file size-in-bytes, from models.txt ----------
+[ -f models.txt ] || { echo "models.txt is missing: unpack the zip again."; exit 1; }
+files=()
+while read -r need _role repo rev path bytes _ || [ -n "${need:-}" ]; do
+    case "$need" in '' | '#'*) continue ;; esac
+    bytes=${bytes%$'\r'}  # a list saved with Windows line ends
+    case "$bytes" in '' | *[!0-9]*) echo "models.txt: no size in bytes in: $need $_role $repo $rev $path"; exit 1 ;; esac
+    if [ "$need" = all ] || [ "$need" = "$model" ]; then
+        files+=("$endpoint/$repo/resolve/$rev/$path ${path##*/} $bytes")
+    fi
+done < models.txt
 
 size_of() { stat -L -c %s "$1" 2>/dev/null || echo 0; }  # -L: a model linked into models/ counts by its target
 

@@ -102,7 +102,7 @@ install(FILES ${vibevoice_SOURCE_DIR}/third_party/ggml/LICENSE
 install(FILES ${httplib_SOURCE_DIR}/LICENSE DESTINATION licenses RENAME cpp-httplib-LICENSE.txt)
 install(FILES ${nlohmann_json_SOURCE_DIR}/LICENSE.MIT
         DESTINATION licenses RENAME nlohmann-json-LICENSE.txt)
-install(FILES scripts/start.bat scripts/start.ps1 DESTINATION .)
+install(FILES scripts/start.bat scripts/start.ps1 scripts/models.txt DESTINATION .)
 install(PROGRAMS scripts/start.sh DESTINATION .)
 install(FILES README.md LICENSE DESTINATION .)
 install(DIRECTORY voices/ DESTINATION voices)

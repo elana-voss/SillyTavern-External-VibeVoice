@@ -114,7 +114,7 @@ jobs:
           } else {
             "bin/st-vibevoice-server", "bin/libggml-cuda.so", "bin/libcublas.so.12", "bin/libcublasLt.so.12"
           }
-          $want += "start.bat", "start.ps1", "start.sh", "README.md", "LICENSE", "licenses/NVIDIA-CUDA-LICENSE.txt"
+          $want += "start.bat", "start.ps1", "start.sh", "models.txt", "README.md", "LICENSE", "licenses/NVIDIA-CUDA-LICENSE.txt"
           $missing = $want | Where-Object { -not (Test-Path (Join-Path $env:NAME $_)) }
           if ($missing) { throw "missing: $($missing -join ', ')" }
           if (Get-ChildItem -Recurse $env:NAME -Filter "stvv-tests*") { throw "a test program in the folder" }

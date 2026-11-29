@@ -1,3 +1,4 @@
 *.sh text eol=lf
 *.bat text eol=crlf
 *.wav binary
+scripts/models.txt text eol=lf

@@ -5,7 +5,8 @@ Hugging Face on 127.0.0.1, without fetching anything from the internet.
                                    [--script start.sh|start.ps1] [--mode MODE]
 
 DIR holds tokenizer.gguf, FILE is vibevoice-1.5b-q8_0.gguf (the real files:
-the scripts check their sizes). In a temp folder beside FILE with model=1.5B,
+the scripts check their sizes; both names are read from scripts/models.txt,
+copied beside the script). In a temp folder beside FILE with model=1.5B,
 the model is hard-linked into models/ (so it counts as present) and the
 tokenizer is fetched through HF_ENDPOINT from the fake, which serves Range
 requests at about 1 MB/s. Cases, each a fresh folder:
@@ -17,7 +18,11 @@ requests at about 1 MB/s. Cases, each a fresh folder:
   symlink both models are symbolic links into models/: they count as present
           (measured by their target), nothing is fetched;
   lowercase settings.txt says "model=1.5b": taken as 1.5B (as start.ps1 and
-          the server take it), both models present, nothing fetched.
+          the server take it), both models present, nothing fetched;
+  list    the script takes repository, revision and size from models.txt:
+          with the tokenizer's revision changed it asks the fake for that
+          revision; with the 1.5B's size changed it calls the present model
+          the wrong size.
 --mode runs only that case.
 The table goes to download_check.txt in the system temp folder; at most a
 few summary lines are printed. Exit code 0 when every case passed.
@@ -34,11 +39,27 @@ import tempfile
 import threading
 import time
 
-TOKENIZER = "tokenizer.gguf"
-MODEL = "vibevoice-1.5b-q8_0.gguf"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIST = os.path.join(ROOT, "scripts", "models.txt")
 RATE = 1024 * 1024  # bytes per second
-MODES = ("resume", "429", "401", "symlink", "lowercase")
+MODES = ("resume", "429", "401", "symlink", "lowercase", "list")
+
+
+def read_list(text):
+    """models.txt's rows: lists of need, role, repo, rev, path, bytes."""
+    return [ln.split() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def row_of(rows, need, role):
+    return next(r for r in rows if r[0] == need and r[1] == role)
+
+
+with open(LIST) as _f:
+    LIST_TEXT = _f.read()
+TOKENIZER_ROW = row_of(read_list(LIST_TEXT), "all", "tokenizer")
+MODEL_ROW = row_of(read_list(LIST_TEXT), "1.5B", "model")
+TOKENIZER = TOKENIZER_ROW[4].split("/")[-1]
+MODEL = MODEL_ROW[4].split("/")[-1]
 
 
 class Fake(http.server.ThreadingHTTPServer):
@@ -110,10 +131,12 @@ def run_script(script, folder, endpoint):
     return p.returncode, p.stdout + p.stderr
 
 
-def folder_for(large, script, link=os.link, setting="model=1.5B"):
+def folder_for(large, script, link=os.link, setting="model=1.5B", listed=LIST_TEXT):
     # beside FILE: a hard link needs the same drive
     d = tempfile.mkdtemp(prefix="stvv-dl-", dir=os.path.dirname(os.path.abspath(large)))
     shutil.copy(os.path.join(ROOT, "scripts", script), d)
+    with open(os.path.join(d, "models.txt"), "w", newline="\n") as f:
+        f.write(listed)
     with open(os.path.join(d, "settings.txt"), "w") as f:
         f.write(setting + "\n")
     os.makedirs(os.path.join(d, "models"))
@@ -121,9 +144,44 @@ def folder_for(large, script, link=os.link, setting="model=1.5B"):
     return d
 
 
+def changed(row, field, value):
+    """LIST_TEXT with field (4 rev, 6 bytes; 1-based) of row's line set to value."""
+    old = next(ln for ln in LIST_TEXT.splitlines() if ln.split() == row)
+    new = " ".join(value if i == field - 1 else v for i, v in enumerate(row))
+    return LIST_TEXT.replace(old, new)
+
+
+def check_list(models, large, script, fake, port):
+    """The tokenizer's revision and the 1.5B's size, each changed in models.txt."""
+    endpoint = f"http://127.0.0.1:{port}"
+    rev = "0" * 40
+    fake.mode = "429"  # records the path asked for, sends nothing
+    d = folder_for(large, script, listed=changed(TOKENIZER_ROW, 4, rev))
+    try:
+        rc1, _ = run_script(script, d, endpoint)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    want = f"/{TOKENIZER_ROW[2]}/resolve/{rev}/{TOKENIZER_ROW[4]}"
+    asked = [r[0] for r in fake.requests]
+    fake.requests.clear()
+    size = os.path.getsize(large) + 1
+    d = folder_for(large, script, listed=changed(MODEL_ROW, 6, str(size)))
+    try:
+        os.link(os.path.abspath(os.path.join(models, TOKENIZER)), os.path.join(d, "models", TOKENIZER))
+        rc2, out2 = run_script(script, d, endpoint)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    ok = (rc1 != 0 and asked == [want] and rc2 != 0 and not fake.requests
+          and re.search(rf"models[/\\]{re.escape(MODEL)} has the wrong size", out2) is not None)
+    return ok, (f"revision {rev[:7]}: asked {asked}; size {size}: rc={rc2} "
+                f"told: {out2.strip().splitlines()[-1:]}")
+
+
 def check(models, large, script, fake, port, mode):
     fake.mode = mode
     fake.requests.clear()
+    if mode == "list":
+        return check_list(models, large, script, fake, port)
     if mode in ("symlink", "lowercase"):
         link = os.symlink if mode == "symlink" else os.link
         d = folder_for(large, script, link, "model=1.5b" if mode == "lowercase" else "model=1.5B")

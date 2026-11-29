@@ -1,6 +1,6 @@
 # start.ps1 - run by start.bat: asks for the model at the first start
-# (remembered in settings.txt), then downloads what that model needs into
-# models\ with curl.exe: each file to <file>.part, resumed where it stopped
+# (remembered in settings.txt), then downloads what that model needs
+# (models.txt lists it) into models\ with curl.exe: each file to <file>.part, resumed where it stopped
 # (-C -), renamed when complete, with a bar showing percent and time left.
 # HF_TOKEN, when set, is sent as "Authorization: Bearer"; HF_ENDPOINT
 # replaces https://huggingface.co (a mirror). Then it starts the server with
@@ -13,8 +13,6 @@ $root = $PSScriptRoot
 Set-Location -LiteralPath $root
 
 $endpoint = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT.TrimEnd('/') } else { 'https://huggingface.co' }
-$small = "$endpoint/mudler/vibevoice.cpp-models/resolve/a67807e65e3002e187179a856e96043f75060bc9"
-$large = "$endpoint/audio-cpp/audio.cpp-gguf/resolve/260c7cdefe0c7508190235869deae079782dd5e4/VibeVoice-1.5B-GGUF"
 
 # ---------- the model ----------
 $settings = Join-Path $root 'settings.txt'
@@ -34,14 +32,23 @@ if ($model -ne '1.5B' -and $model -ne '0.5B') {
     exit 1
 }
 
-# ---------- what it needs: url, file, size in bytes ----------
-$files = @(, @("$small/tokenizer.gguf", 'tokenizer.gguf', 5922368))  # the comma keeps it nested
-if ($model -eq '1.5B') {
-    $files += , @("$large/vibevoice-1.5b-q8_0.gguf", 'vibevoice-1.5b-q8_0.gguf', 3224706114)
-} else {
-    $files += , @("$small/vibevoice-realtime-0.5B-q8_0.gguf", 'vibevoice-realtime-0.5B-q8_0.gguf', 1699832128)
-    $files += , @("$small/voice-en-Carter_man.gguf", 'voice-en-Carter_man.gguf', 8472448)
-    $files += , @("$small/voice-en-Emma.gguf", 'voice-en-Emma.gguf', 6647168)
+# ---------- what it needs: url, file, size in bytes, from models.txt ----------
+$list = Join-Path $root 'models.txt'
+if (-not (Test-Path -LiteralPath $list)) {
+    Write-Host 'models.txt is missing: unpack the zip again.'
+    exit 1
+}
+$files = @()
+foreach ($row in Get-Content -LiteralPath $list) {
+    $f = @($row.Trim() -split '\s+')  # need role repo rev path bytes; an empty row gives @('')
+    if (-not $f[0] -or $f[0].StartsWith('#')) { continue }
+    if ($f.Count -lt 6 -or $f[5] -notmatch '^\d+$') {
+        Write-Host "models.txt: no size in bytes in: $row"
+        exit 1
+    }
+    if ($f[0] -eq 'all' -or $f[0] -eq $model) {  # -eq ignores case, as the check of model= above
+        $files += , @("$endpoint/$($f[2])/resolve/$($f[3])/$($f[4])", ($f[4] -split '/')[-1], [long]$f[5])  # the comma keeps it nested
+    }
 }
 
 function Format-Size([double]$b) {

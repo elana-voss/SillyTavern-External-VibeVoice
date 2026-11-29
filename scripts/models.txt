@@ -1,0 +1,15 @@
+# models.txt - the files each VibeVoice model needs, the one list read by
+# start.ps1, start.sh, the server (which file is the model and the tokenizer)
+# and tools/download_check.py. One file per line, fields split by spaces:
+#   for   which model needs it: all, 1.5B or 0.5B
+#   role  tokenizer, model or voice
+#   repo  the Hugging Face repository
+#   rev   its commit, so the download never changes under the scripts
+#   path  the file in the repository; models/ keeps its last part
+#   bytes its size: a file in models/ of another size counts as wrong
+# for role      repo                         rev                                      path                                          bytes
+all  tokenizer  mudler/vibevoice.cpp-models  a67807e65e3002e187179a856e96043f75060bc9  tokenizer.gguf                                5922368
+1.5B model      audio-cpp/audio.cpp-gguf     260c7cdefe0c7508190235869deae079782dd5e4  VibeVoice-1.5B-GGUF/vibevoice-1.5b-q8_0.gguf  3224706114
+0.5B model      mudler/vibevoice.cpp-models  a67807e65e3002e187179a856e96043f75060bc9  vibevoice-realtime-0.5B-q8_0.gguf             1699832128
+0.5B voice      mudler/vibevoice.cpp-models  a67807e65e3002e187179a856e96043f75060bc9  voice-en-Carter_man.gguf                      8472448
+0.5B voice      mudler/vibevoice.cpp-models  a67807e65e3002e187179a856e96043f75060bc9  voice-en-Emma.gguf                            6647168
