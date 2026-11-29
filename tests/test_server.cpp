@@ -33,7 +33,7 @@ struct Running {
     std::thread thread;
 
     explicit Running(ModelKind kind = ModelKind::Large15B)
-        : voices(kind, dir.str()), server(engine, voices, kind) {
+        : voices(kind, dir.str()), server(engine, voices) {
         const bool large = kind == ModelKind::Large15B;
         dir.touch(large ? "Anna.wav" : "voice-Anna.gguf");
         dir.touch(large ? "Ben.wav" : "voice-Ben.gguf");
@@ -200,7 +200,7 @@ TEST_CASE("a second server cannot bind the port of a running one") {
     Running    r;
     FakeEngine e;
     VoiceStore v(ModelKind::Large15B, r.dir.str());
-    HttpServer second(e, v, ModelKind::Large15B);
+    HttpServer second(e, v);
     CHECK(second.bind("127.0.0.1", r.port) == -1);
 }
 

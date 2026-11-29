@@ -13,7 +13,7 @@ namespace stvv {
 
 class HttpServer {
 public:
-    HttpServer(Engine& engine, VoiceStore& voices, ModelKind kind);
+    HttpServer(Engine& engine, VoiceStore& voices);
     ~HttpServer();
     HttpServer(const HttpServer&) = delete;
     HttpServer& operator=(const HttpServer&) = delete;

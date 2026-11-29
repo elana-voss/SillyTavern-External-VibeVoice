@@ -11,7 +11,9 @@ namespace stvv {
 enum class ModelKind { Large15B, Realtime05B };
 
 // "1.5B" or "0.5B": the label the status route and the console show.
-const char* model_label(ModelKind kind);
+inline const char* model_label(ModelKind kind) {
+    return kind == ModelKind::Large15B ? "1.5B" : "0.5B";
+}
 
 // A voice: its name (also its id) and the file the engine reads:
 // a WAV for the 1.5B, a voice gguf for the 0.5B.

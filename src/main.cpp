@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
     stvv::VibeVoiceEngine engine("tmp");
     // The 0.5B's voices are its voice-*.gguf files beside the model.
     stvv::VoiceStore voices(o.kind, large ? o.voices : o.models);
-    stvv::HttpServer server(engine, voices, o.kind);
+    stvv::HttpServer server(engine, voices);
     if (server.bind(o.host, o.port) < 0) {
         std::fprintf(stderr, "cannot listen on %s:%d (is the server already running?)\n",
                      o.host.c_str(), o.port);

@@ -35,6 +35,14 @@ bool windows_device_name(const std::string& name) {
            u[3] >= '0' && u[3] <= '9';
 }
 
+// A voice's length in seconds (negative: not a WAV) as an upload's verdict.
+UploadError length_error(double seconds) {
+    if (seconds < 0) return UploadError::NotWav;
+    if (seconds == 0) return UploadError::Empty;
+    if (seconds > kMaxVoiceSeconds) return UploadError::TooLong;
+    return UploadError::Ok;
+}
+
 }  // namespace
 
 bool valid_voice_name(const std::string& name) {
@@ -97,10 +105,8 @@ UploadError VoiceStore::add(const std::string& name, const std::string& wav_byte
     if (!valid_voice_name(name)) return UploadError::BadName;
     if (wav_bytes.empty()) return UploadError::Empty;
     // The header first: a decoder sizes its buffers by the header's claim.
-    const double claimed = wav_header_seconds(wav_bytes);
-    if (claimed < 0) return UploadError::NotWav;
-    if (claimed == 0) return UploadError::Empty;
-    if (claimed > kMaxVoiceSeconds) return UploadError::TooLong;
+    const UploadError claimed = length_error(wav_header_seconds(wav_bytes));
+    if (claimed != UploadError::Ok) return claimed;
 
     std::lock_guard<std::mutex> lk(upload_mu_);
     std::error_code ec;
@@ -118,11 +124,7 @@ UploadError VoiceStore::add(const std::string& name, const std::string& wav_byte
             return UploadError::Io;
         }
     }
-    const double seconds = engine.wav_seconds(staging);
-    UploadError result = UploadError::Ok;
-    if (seconds < 0) result = UploadError::NotWav;
-    else if (seconds == 0) result = UploadError::Empty;
-    else if (seconds > kMaxVoiceSeconds) result = UploadError::TooLong;
+    const UploadError result = length_error(engine.wav_seconds(staging));
     if (result != UploadError::Ok) {
         fs::remove(staging, ec);  // best effort; the next upload truncates it
         return result;

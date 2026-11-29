@@ -34,6 +34,17 @@ constexpr size_t kMaxBody = kMaxBodyMB * 1024u * 1024u;
 // /status and /voices still answer.
 constexpr int kMaxRenders = 4;
 
+// Counts one render in for as long as it lives, a throw included; now is the
+// count with it.
+struct Counted {
+    std::atomic<int>& count;
+    const int         now;
+    explicit Counted(std::atomic<int>& c) : count(c), now(++c) {}
+    ~Counted() { --count; }
+    Counted(const Counted&) = delete;
+    Counted& operator=(const Counted&) = delete;
+};
+
 void send_json(httplib::Response& res, int status, const json& body) {
     res.status = status;
     // A message from the system or vibevoice.cpp may not be UTF-8: replace
@@ -75,11 +86,10 @@ void send_upload_error(httplib::Response& res, UploadError e, const std::string&
 struct HttpServer::Impl {
     Engine&          engine;
     VoiceStore&      voices;
-    ModelKind        kind;
     httplib::Server  http;
     std::atomic<int> renders{0};  // renders running or waiting
 
-    Impl(Engine& e, VoiceStore& v, ModelKind k) : engine(e), voices(v), kind(k) {
+    Impl(Engine& e, VoiceStore& v) : engine(e), voices(v) {
         http.set_payload_max_length(kMaxBody);
         // A second server must fail to bind the port, not share it:
         // cpp-httplib sets SO_REUSEPORT on Linux and SO_REUSEADDR on Windows,
@@ -130,7 +140,7 @@ struct HttpServer::Impl {
         });
         http.Get("/status", [this](const httplib::Request&, httplib::Response& res) {
             send_json(res, 200,
-                      json{{"model", model_label(kind)},
+                      json{{"model", model_label(voices.kind())},
                            {"voices", voices.list().size()},
                            {"uploads", voices.uploads_allowed()},
                            {"max_request_bytes", kMaxBody},
@@ -165,20 +175,12 @@ struct HttpServer::Impl {
             return send_error(res, 400, "the text holds a NUL character");
         const std::optional<Voice> v = voices.find(voice);
         if (!v) return send_error(res, 404, "no voice named \"" + voice + "\"");
-        if (++renders > kMaxRenders) {
-            --renders;
+        const Counted counted(renders);
+        if (counted.now > kMaxRenders)
             return send_error(res, 503,
                               "the server is busy: " + std::to_string(kMaxRenders) +
                                   " renders are running or waiting; try again later");
-        }
-        RenderResult r;
-        try {
-            r = engine.render(text, *v);
-        } catch (...) {
-            --renders;
-            throw;  // the exception handler answers 500
-        }
-        --renders;
+        const RenderResult r = engine.render(text, *v);  // a throw: the handler answers 500
         if (!r.ok) return send_error(res, 500, r.error);
         res.status = 200;
         res.set_content(r.wav, "audio/wav");
@@ -200,8 +202,8 @@ struct HttpServer::Impl {
     }
 };
 
-HttpServer::HttpServer(Engine& engine, VoiceStore& voices, ModelKind kind)
-    : impl_(std::make_unique<Impl>(engine, voices, kind)) {}
+HttpServer::HttpServer(Engine& engine, VoiceStore& voices)
+    : impl_(std::make_unique<Impl>(engine, voices)) {}
 
 HttpServer::~HttpServer() = default;
 

@@ -1,8 +1,10 @@
 # SillyTavern-External-VibeVoice: st-vibevoice-server, a VibeVoice voice
 # server for SillyTavern. vibevoice.cpp (pinned commit, its ggml submodule,
-# libsoxr fetched by it), cpp-httplib and nlohmann/json (through vibevoice.cpp)
-# come in by FetchContent, doctest too with STVV_BUILD_TESTS. Every program
-# and library lands in build/bin.
+# libsoxr fetched by it), cpp-httplib and nlohmann/json come in by
+# FetchContent, each pinned by commit or hash, doctest too with
+# STVV_BUILD_TESTS. Every program and library lands in build/bin. The test
+# "layers" fails when a source file names a library outside the file that
+# wraps it (tests/layers.cmake).
 #
 #   cmake -B build [-DVIBEVOICE_GGML_CUDA=ON] [-DSTVV_BUILD_TESTS=ON]
 #   cmake --build build -j 4 --config Release
@@ -44,17 +46,24 @@ set(HTTPLIB_USE_BROTLI_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
 set(HTTPLIB_USE_ZSTD_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(httplib
     GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
-    GIT_TAG        v0.67.0
-    GIT_SHALLOW    TRUE
+    GIT_TAG        7800c3dc5b33285cbb18baa5998de4ff7ef63515  # v0.67.0
     EXCLUDE_FROM_ALL)
 
-FetchContent_MakeAvailable(vibevoice httplib)
+# server.cpp's JSON. Declared before vibevoice.cpp, whose own declaration of
+# the same archive then yields to this one.
+FetchContent_Declare(nlohmann_json
+    URL      https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+    URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+    EXCLUDE_FROM_ALL)
+
+FetchContent_MakeAvailable(nlohmann_json vibevoice httplib)
 
 # The HTTP API and the voice folder; no model behind them, so the tests
-# link it with a fake engine.
-add_library(stvv_core STATIC src/engine.cpp src/server.cpp src/voices.cpp src/wav_header.cpp)
+# link it with a fake engine. cpp-httplib and nlohmann/json stay private to
+# it: server.cpp alone names them.
+add_library(stvv_core STATIC src/server.cpp src/voices.cpp src/wav_header.cpp)
 target_include_directories(stvv_core PUBLIC src)
-target_link_libraries(stvv_core PUBLIC httplib::httplib nlohmann_json::nlohmann_json)
+target_link_libraries(stvv_core PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
 
 add_executable(st-vibevoice-server src/main.cpp src/vibevoice_engine.cpp)
 target_link_libraries(st-vibevoice-server PRIVATE stvv_core vibevoice)
@@ -62,15 +71,18 @@ target_link_libraries(st-vibevoice-server PRIVATE stvv_core vibevoice)
 if(STVV_BUILD_TESTS)
     FetchContent_Declare(doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
-        GIT_TAG        v2.5.3
-        GIT_SHALLOW    TRUE
+        GIT_TAG        2d0a9359a60c51affe2a9bebb1be1dca47868151  # v2.5.3
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(doctest)
     enable_testing()
     add_executable(stvv-tests tests/test_main.cpp tests/test_voices.cpp tests/test_server.cpp
                    tests/test_wav_header.cpp)
-    target_link_libraries(stvv-tests PRIVATE stvv_core doctest::doctest)
+    # The server's tests talk HTTP and JSON to it.
+    target_link_libraries(stvv-tests PRIVATE stvv_core doctest::doctest httplib::httplib
+                          nlohmann_json::nlohmann_json)
     add_test(NAME stvv-tests COMMAND stvv-tests)
+    add_test(NAME layers COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/src
+             -P ${CMAKE_SOURCE_DIR}/tests/layers.cmake)
 endif()
 
 # ---------- install: the release folder the user unpacks ----------

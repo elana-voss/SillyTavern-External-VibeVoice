@@ -18,11 +18,12 @@ mkdir -p "$out"
 table="$out/table.txt"
 : > "$table"
 pass=0 fail=0
+py=python; command -v python > /dev/null || py=python3  # Linux has python3 only
 say() { echo "$1" | tee -a "$table"; }
 ok() { if [ "$1" = 0 ]; then pass=$((pass + 1)); say "PASS $2"; else fail=$((fail + 1)); say "FAIL $2"; fi; }
 
 wavinfo() {  # file -> "seconds peak" or "bad"
-    python -c "
+    "$py" -c "
 import sys, wave, array
 try:
     w = wave.open(sys.argv[1]); n = w.getnframes(); a = array.array('h', w.readframes(n))
@@ -65,7 +66,7 @@ render() {  # voice file -> 0 when a WAV of sound came back
 # one id per line: a voice name may hold spaces
 while IFS= read -r v; do
     render "$v" "$out/$v.wav"; ok $? "render $v"
-done < <(echo "$voices" | python -c "import sys, json; print('\n'.join(x['voice_id'] for x in json.load(sys.stdin)))" | tr -d '\r')  # Python on Windows ends lines with CR LF
+done < <(echo "$voices" | "$py" -c "import sys, json; print('\n'.join(x['voice_id'] for x in json.load(sys.stdin)))" | tr -d '\r')  # Python on Windows ends lines with CR LF
 
 if [ "$model" = 1.5B ]; then
     first=$(ls "$dir/voices/"*.wav | head -n 1)
@@ -78,7 +79,7 @@ if [ "$model" = 1.5B ]; then
     code=$(curl -s -o "$out/bad.json" -w '%{http_code}' -F "name=../evil" -F "file=@$first" "$url/voices")
     [ "$code" = 400 ] && [ ! -e "$dir/evil.wav" ]; ok $? "bad name $code $(cat "$out/bad.json")"
 else
-    code=$(curl -s -o "$out/up.json" -w '%{http_code}' -F "name=Check" -F "file=@$out/$(echo "$voices" | python -c "import sys, json; print(json.load(sys.stdin)[0]['voice_id'])").wav" "$url/voices")
+    code=$(curl -s -o "$out/up.json" -w '%{http_code}' -F "name=Check" -F "file=@$out/$(echo "$voices" | "$py" -c "import sys, json; print(json.load(sys.stdin)[0]['voice_id'])").wav" "$url/voices")
     [ "$code" = 400 ] && grep -q 1.5B "$out/up.json"; ok $? "upload refused $code $(cat "$out/up.json")"
 fi
 code=$(curl -s -o "$out/nf.json" -w '%{http_code}' -H 'Content-Type: application/json' \

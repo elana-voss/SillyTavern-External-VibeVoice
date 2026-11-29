@@ -37,6 +37,7 @@ public:
     // the name up in that list.
     std::vector<Voice> list() const;
     std::optional<Voice> find(const std::string& name) const;
+    ModelKind kind() const { return kind_; }
     bool uploads_allowed() const { return kind_ == ModelKind::Large15B; }
 
     // Saves an uploaded WAV under the name: its header checked (a PCM or

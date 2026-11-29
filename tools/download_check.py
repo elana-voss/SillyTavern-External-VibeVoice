@@ -2,7 +2,7 @@
 Hugging Face on 127.0.0.1, without fetching anything from the internet.
 
     python tools/download_check.py --models DIR --large FILE
-                                   [--script start.sh|start.ps1]
+                                   [--script start.sh|start.ps1] [--mode MODE]
 
 DIR holds tokenizer.gguf, FILE is vibevoice-1.5b-q8_0.gguf (the real files:
 the scripts check their sizes). In a temp folder beside FILE with model=1.5B,
@@ -15,7 +15,10 @@ requests at about 1 MB/s. Cases, each a fresh folder:
   429     the fake answers 429: the user is told to wait or set HF_TOKEN;
   401     the fake answers 401: the user is told to check HF_TOKEN;
   symlink both models are symbolic links into models/: they count as present
-          (measured by their target), nothing is fetched.
+          (measured by their target), nothing is fetched;
+  lowercase settings.txt says "model=1.5b": taken as 1.5B (as start.ps1 and
+          the server take it), both models present, nothing fetched.
+--mode runs only that case.
 The table goes to download_check.txt in the system temp folder; at most a
 few summary lines are printed. Exit code 0 when every case passed.
 """
@@ -35,6 +38,7 @@ TOKENIZER = "tokenizer.gguf"
 MODEL = "vibevoice-1.5b-q8_0.gguf"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RATE = 1024 * 1024  # bytes per second
+MODES = ("resume", "429", "401", "symlink", "lowercase")
 
 
 class Fake(http.server.ThreadingHTTPServer):
@@ -106,12 +110,12 @@ def run_script(script, folder, endpoint):
     return p.returncode, p.stdout + p.stderr
 
 
-def folder_for(large, script, link=os.link):
+def folder_for(large, script, link=os.link, setting="model=1.5B"):
     # beside FILE: a hard link needs the same drive
     d = tempfile.mkdtemp(prefix="stvv-dl-", dir=os.path.dirname(os.path.abspath(large)))
     shutil.copy(os.path.join(ROOT, "scripts", script), d)
     with open(os.path.join(d, "settings.txt"), "w") as f:
-        f.write("model=1.5B\n")
+        f.write(setting + "\n")
     os.makedirs(os.path.join(d, "models"))
     link(os.path.abspath(large), os.path.join(d, "models", MODEL))
     return d
@@ -120,13 +124,14 @@ def folder_for(large, script, link=os.link):
 def check(models, large, script, fake, port, mode):
     fake.mode = mode
     fake.requests.clear()
-    if mode == "symlink":
-        d = folder_for(large, script, os.symlink)
+    if mode in ("symlink", "lowercase"):
+        link = os.symlink if mode == "symlink" else os.link
+        d = folder_for(large, script, link, "model=1.5b" if mode == "lowercase" else "model=1.5B")
         try:
-            os.symlink(os.path.abspath(os.path.join(models, TOKENIZER)),
-                       os.path.join(d, "models", TOKENIZER))
+            link(os.path.abspath(os.path.join(models, TOKENIZER)),
+                 os.path.join(d, "models", TOKENIZER))
             rc, out = run_script(script, d, f"http://127.0.0.1:{port}")
-            ok = "wrong size" not in out and not fake.requests
+            ok = "wrong size" not in out and "is not 1.5B" not in out and not fake.requests
             return ok, f"rc={rc} requests={len(fake.requests)} told: {out.strip().splitlines()[-1:]}"
         finally:
             shutil.rmtree(d, ignore_errors=True)
@@ -164,12 +169,13 @@ def main():
     ap.add_argument("--models", required=True)
     ap.add_argument("--large", required=True)
     ap.add_argument("--script", choices=["start.sh", "start.ps1"], default="start.sh")
+    ap.add_argument("--mode", choices=MODES)
     a = ap.parse_args()
     fake = Fake(a.models)
     port = fake.server_address[1]
     threading.Thread(target=fake.serve_forever, daemon=True).start()
     lines, failed = [], 0
-    modes = ("resume", "429", "401", "symlink")
+    modes = (a.mode,) if a.mode else MODES
     for mode in modes:
         ok, detail = check(a.models, a.large, a.script, fake, port, mode)
         failed += not ok
