@@ -4,7 +4,11 @@
 # vibevoice_engine.*. Fails naming each file and line that breaks a rule.
 #
 #   cmake -DSRC=<repo>/src -P tests/layers.cmake
+#
+# A -P script inherits no policies: the project's minimum sets them here, so
+# if(IN_LIST) (CMP0057) works under CMake 3.x as under 4.x.
 
+cmake_minimum_required(VERSION 3.28)
 file(GLOB files "${SRC}/*.cpp" "${SRC}/*.hpp")
 if(NOT files)
     message(FATAL_ERROR "layers: no source files in ${SRC}")
