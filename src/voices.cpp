@@ -38,7 +38,7 @@ bool windows_device_name(const std::string& name) {
 }  // namespace
 
 bool valid_voice_name(const std::string& name) {
-    if (name.empty() || name.size() > 64) return false;
+    if (name.empty() || name.size() > kMaxNameChars) return false;
     if (name.front() == ' ' || name.back() == ' ') return false;
     for (const char c : name) {
         const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||

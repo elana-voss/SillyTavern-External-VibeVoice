@@ -4,6 +4,7 @@
 // (name = file name without "voice-" and ".gguf"), and uploads are refused.
 #pragma once
 
+#include <cstddef>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -14,9 +15,12 @@
 namespace stvv {
 
 // The longest voice an upload may carry, in seconds.
-constexpr double kMaxVoiceSeconds = 60.0;
+constexpr int kMaxVoiceSeconds = 60;
 
-// A voice name: 1-64 ASCII letters, digits, spaces, '-' and '_', no space at
+// The longest voice name, in characters.
+constexpr size_t kMaxNameChars = 64;
+
+// A voice name: 1-kMaxNameChars ASCII letters, digits, spaces, '-' and '_', no space at
 // either end, not a Windows device name (CON, NUL, COM1, ...). Such a name is
 // also a safe file name: no path separator, no "..", no drive.
 bool valid_voice_name(const std::string& name);

@@ -1,16 +1,19 @@
 // server.cpp - the HTTP API on cpp-httplib (README "HTTP API"):
-//   GET  /status  -> {"model": "1.5B", "voices": 4, "uploads": true}
+//   GET  /status  -> {"model": "1.5B", "voices": 4, "uploads": true,
+//                     "max_request_bytes", "max_waiting_renders",
+//                     "max_voice_seconds", "max_name_chars"} (the limits below)
 //   GET  /voices  -> [{"name": "...", "voice_id": "..."}]
 //   POST /render  JSON {"text", "voice"} -> audio/wav
 //   POST /voices  multipart "name" + "file" (a WAV) -> 201 {"name", "voice_id"}
 // Errors are JSON {"error": "..."} with 400, 404, 409, 413, 500 or 503
-// (more than 4 renders at once), and are
+// (more than kMaxRenders renders at once), and are
 // printed to the console. Every answer carries CORS headers for any origin;
 // OPTIONS is answered 204. nlohmann/json reads and writes the bodies.
 #include "server.hpp"
 
 #include <atomic>
 #include <cstdio>
+#include <string>
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
@@ -23,7 +26,8 @@ using json = nlohmann::json;
 
 // The largest request body: an uploaded WAV of 60 s at 48 kHz stereo 32-bit
 // float is about 23 MB; 64 MB leaves room for any common format.
-constexpr size_t kMaxBody = 64u * 1024u * 1024u;
+constexpr size_t kMaxBodyMB = 64;
+constexpr size_t kMaxBody = kMaxBodyMB * 1024u * 1024u;
 
 // The most renders the server takes at once (one runs, the rest wait); more
 // are answered 503, so waiting renders never hold every worker thread and
@@ -53,13 +57,14 @@ void send_upload_error(httplib::Response& res, UploadError e, const std::string&
                           "built-in voices (choose the model in settings.txt)");
     case UploadError::BadName:
         return send_error(res, 400,
-                          "a voice name has 1-64 characters: ASCII letters, digits, spaces, "
-                          "- and _");
+                          "a voice name has 1-" + std::to_string(kMaxNameChars) +
+                              " characters: ASCII letters, digits, spaces, - and _");
     case UploadError::Exists: return send_error(res, 409, "a voice of that name exists");
     case UploadError::NotWav: return send_error(res, 400, "the file is not a WAV file");
     case UploadError::Empty: return send_error(res, 400, "the WAV file holds no sound");
     case UploadError::TooLong:
-        return send_error(res, 400, "the WAV file is longer than 60 seconds");
+        return send_error(res, 400, "the WAV file is longer than " +
+                                            std::to_string(kMaxVoiceSeconds) + " seconds");
     case UploadError::Io: return send_error(res, 500, "saving the voice failed: " + detail);
     case UploadError::Ok: break;
     }
@@ -116,7 +121,7 @@ struct HttpServer::Impl {
             if (!res.body.empty()) return httplib::Server::HandlerResponse::Unhandled;
             std::string what = httplib::status_message(res.status);
             if (res.status == 404) what = "no such route: " + req.method + " " + req.path;
-            if (res.status == 413) what = "the request is larger than 64 MB";
+            if (res.status == 413) what = "the request is larger than " + std::to_string(kMaxBodyMB) + " MB";
             send_error(res, res.status, what);
             return httplib::Server::HandlerResponse::Handled;
         });
@@ -127,7 +132,11 @@ struct HttpServer::Impl {
             send_json(res, 200,
                       json{{"model", model_label(kind)},
                            {"voices", voices.list().size()},
-                           {"uploads", voices.uploads_allowed()}});
+                           {"uploads", voices.uploads_allowed()},
+                           {"max_request_bytes", kMaxBody},
+                           {"max_waiting_renders", kMaxRenders - 1},
+                           {"max_voice_seconds", kMaxVoiceSeconds},
+                           {"max_name_chars", kMaxNameChars}});
         });
         http.Get("/voices", [this](const httplib::Request&, httplib::Response& res) {
             json out = json::array();

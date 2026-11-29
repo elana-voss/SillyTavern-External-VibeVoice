@@ -73,6 +73,10 @@ TEST_CASE("GET /status gives the model and the voice count") {
     CHECK(j["model"] == "1.5B");
     CHECK(j["voices"] == 2);
     CHECK(j["uploads"] == true);
+    CHECK(j["max_request_bytes"] == 64 * 1024 * 1024);
+    CHECK(j["max_waiting_renders"] == 3);
+    CHECK(j["max_voice_seconds"] == 60);
+    CHECK(j["max_name_chars"] == 64);
     CHECK(res->get_header_value("Access-Control-Allow-Origin") == "*");
 }
 
