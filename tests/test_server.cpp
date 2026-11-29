@@ -188,6 +188,23 @@ TEST_CASE("POST /render answers 503 past 4 renders at once, /status still answer
     CHECK(render(r, R"({"text":"Hi","voice":"Anna"})")->status == 200);
 }
 
+TEST_CASE("POST /render: a client closing the connection cancels the render") {
+    Running r;
+    r.engine.hold_until_cancelled = true;
+    {
+        auto c = r.client();
+        c.set_read_timeout(std::chrono::milliseconds(300));  // gives up, closes the socket
+        auto res = c.Post("/render", R"({"text":"Hi","voice":"Anna"})", "application/json");
+        CHECK_FALSE(res);
+    }
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!r.engine.saw_cancelled && std::chrono::steady_clock::now() < end)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(r.engine.saw_cancelled);
+    r.engine.hold_until_cancelled = false;
+    CHECK(render(r, R"({"text":"Hi","voice":"Anna"})")->status == 200);
+}
+
 TEST_CASE("an unknown route is answered 404 with a JSON error") {
     Running r;
     auto res = r.client().Get("/nope");

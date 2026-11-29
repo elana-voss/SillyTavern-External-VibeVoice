@@ -1,8 +1,10 @@
 // engine.hpp - what the server needs from a speech engine: load a model,
-// render text with a voice into WAV bytes, and measure a WAV file.
+// render text with a voice into WAV bytes (stopped when the caller's
+// cancelled() turns true), and measure a WAV file.
 // vibevoice_engine.cpp implements it on vibevoice.cpp; the tests use a fake.
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace stvv {
@@ -22,10 +24,14 @@ struct Voice {
     std::string path;
 };
 
+// Asked during a render; true stops it (the client closed the connection).
+using Cancelled = std::function<bool()>;
+
 struct RenderResult {
     bool        ok = false;
     std::string wav;    // a complete WAV file when ok
     std::string error;  // what went wrong when not ok
+    bool        cancelled = false;  // stopped by cancelled(); no audio
 };
 
 class Engine {
@@ -35,7 +41,9 @@ public:
     virtual std::string load(ModelKind kind, const std::string& model_path,
                              const std::string& tokenizer_path) = 0;
     // Renders text with the voice. Calls are serialized: one render at a time.
-    virtual RenderResult render(const std::string& text, const Voice& voice) = 0;
+    // A render that waited for its turn asks cancelled() before it starts.
+    virtual RenderResult render(const std::string& text, const Voice& voice,
+                                const Cancelled& cancelled) = 0;
     // Length of a WAV file in seconds; negative when it cannot be read as a WAV.
     virtual double wav_seconds(const std::string& path) = 0;
 };

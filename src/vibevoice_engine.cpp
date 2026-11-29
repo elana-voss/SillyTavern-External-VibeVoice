@@ -1,5 +1,6 @@
 // vibevoice_engine.cpp - the Engine on vibevoice.cpp's C API: vv_capi_load
-// once, vv_capi_tts per render into a temp WAV that is read back and
+// once, vv_capi_tts_cancellable per render (cancelled() is asked about once
+// per speech window or step; a cancelled render writes nothing) into a temp WAV that is read back and
 // removed, vv_load_wav to measure an uploaded WAV. vibevoice.cpp's error log
 // lines are printed to the console and the first error line of a call
 // becomes the error text.
@@ -18,6 +19,11 @@ namespace stvv {
 namespace {
 
 thread_local std::string t_last_error;
+
+int ask_cancelled(void* user) {
+    const auto* cancelled = static_cast<const Cancelled*>(user);
+    return (*cancelled && (*cancelled)()) ? 1 : 0;
+}
 
 void on_log(vv_log_level level, const char* msg, void* /*user*/) {
     if (level > VV_LOG_WARN || !msg) return;
@@ -49,7 +55,8 @@ std::string VibeVoiceEngine::load(ModelKind kind, const std::string& model_path,
     return rc == 0 ? std::string() : failure("loading the model", rc);
 }
 
-RenderResult VibeVoiceEngine::render(const std::string& text, const Voice& voice) {
+RenderResult VibeVoiceEngine::render(const std::string& text, const Voice& voice,
+                                     const Cancelled& cancelled) {
     std::lock_guard<std::mutex> lk(mu_);
     t_last_error.clear();
     const std::string wav_path = (std::filesystem::path(tmp_dir_) / "render.wav").string();
@@ -58,9 +65,15 @@ RenderResult VibeVoiceEngine::render(const std::string& text, const Voice& voice
 
     const char* ref = voice.path.c_str();
     const bool  large = kind_ == ModelKind::Large15B;
-    const int rc = vv_capi_tts(text.c_str(), large ? nullptr : ref, large ? &ref : nullptr,
-                               large ? 1 : 0, wav_path.c_str(), 0, 0.0f, 0, 0);
+    const int rc = vv_capi_tts_cancellable(
+        text.c_str(), large ? nullptr : ref, large ? &ref : nullptr, large ? 1 : 0,
+        wav_path.c_str(), 0, 0.0f, 0, 0, ask_cancelled, const_cast<Cancelled*>(&cancelled));
     RenderResult r;
+    if (rc == VV_ERR_CANCELLED) {
+        r.cancelled = true;
+        r.error     = "the render was cancelled: the client closed the connection";
+        return r;
+    }
     if (rc != 0) {
         r.error = failure("rendering", rc);
         return r;

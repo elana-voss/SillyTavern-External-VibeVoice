@@ -104,7 +104,9 @@ Every answer allows any browser origin (CORS `*`, `OPTIONS` answered with
 | `POST /voices`, multipart form: field `name`, file `file` (WAV) | 201 `{"name": "...", "voice_id": "..."}` |
 
 One render runs at a time; up to three more wait, and a render beyond
-those is answered 503 (busy, try again later). A text holding a NUL
+those is answered 503 (busy, try again later). A client that closes
+the connection during a render cancels it: no audio, the GPU free for the
+next. A text holding a NUL
 character is answered 400. Adding a voice answers 400 under the
 0.5B, for a bad name, a file that is not a WAV, holds no sound or is over
 60 seconds, and 409 when the name exists. Example:

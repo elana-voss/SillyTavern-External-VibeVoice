@@ -17,7 +17,8 @@ public:
 
     std::string  load(ModelKind kind, const std::string& model_path,
                       const std::string& tokenizer_path) override;
-    RenderResult render(const std::string& text, const Voice& voice) override;
+    RenderResult render(const std::string& text, const Voice& voice,
+                        const Cancelled& cancelled) override;
     double       wav_seconds(const std::string& path) override;
 
 private:

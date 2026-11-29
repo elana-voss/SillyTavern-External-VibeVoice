@@ -3,9 +3,10 @@
 //                     "max_request_bytes", "max_waiting_renders",
 //                     "max_voice_seconds", "max_name_chars"} (the limits below)
 //   GET  /voices  -> [{"name": "...", "voice_id": "..."}]
-//   POST /render  JSON {"text", "voice"} -> audio/wav
+//   POST /render  JSON {"text", "voice"} -> audio/wav; a client closing the
+//                 connection cancels the render (499 printed to the console)
 //   POST /voices  multipart "name" + "file" (a WAV) -> 201 {"name", "voice_id"}
-// Errors are JSON {"error": "..."} with 400, 404, 409, 413, 500 or 503
+// Errors are JSON {"error": "..."} with 400, 404, 409, 413, 499, 500 or 503
 // (more than kMaxRenders renders at once), and are
 // printed to the console. Every answer carries CORS headers for any origin;
 // OPTIONS is answered 204. nlohmann/json reads and writes the bodies.
@@ -180,7 +181,11 @@ struct HttpServer::Impl {
             return send_error(res, 503,
                               "the server is busy: " + std::to_string(kMaxRenders) +
                                   " renders are running or waiting; try again later");
-        const RenderResult r = engine.render(text, *v);  // a throw: the handler answers 500
+        // A client that closed the connection (ST's Stop, a chat change) cancels it.
+        const RenderResult r =
+            engine.render(text, *v, [&req] { return req.is_connection_closed(); });
+        // Nobody reads the answer; the logger prints it to the console.
+        if (r.cancelled) return send_error(res, 499, r.error);
         if (!r.ok) return send_error(res, 500, r.error);
         res.status = 200;
         res.set_content(r.wav, "audio/wav");

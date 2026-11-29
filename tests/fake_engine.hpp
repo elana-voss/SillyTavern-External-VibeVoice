@@ -1,15 +1,18 @@
 // fake_engine.hpp - an Engine without a model for the tests: it fails each
 // way the real one can (render error, a file that is not a WAV, an empty or
 // too long WAV), as each test sets it, and can hold a render until a test
-// lets it go; wav() makes a real WAV file; a scratch folder per test.
+// lets it go or until the client cancels it; wav() makes a real WAV file; a scratch folder per test.
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <random>
 #include <string>
+#include <thread>
 
 #include "engine.hpp"
 
@@ -22,14 +25,27 @@ public:
     double       seconds = 10.0;          // what wav_seconds() returns
     std::string  last_text, last_voice_path;
     std::function<void()> on_render;      // run inside render() when set
+    bool hold_until_cancelled = false;    // render() waits (10 s at most) for cancelled()
+    std::atomic<bool> saw_cancelled{false};
 
     std::string load(ModelKind, const std::string&, const std::string&) override {
         return load_error;
     }
-    RenderResult render(const std::string& text, const Voice& voice) override {
+    RenderResult render(const std::string& text, const Voice& voice,
+                        const Cancelled& cancelled) override {
         last_text       = text;
         last_voice_path = voice.path;
         if (on_render) on_render();
+        if (hold_until_cancelled) {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (std::chrono::steady_clock::now() < end) {
+                if (cancelled()) {
+                    saw_cancelled = true;
+                    return RenderResult{false, "", "cancelled", true};
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
         return next;
     }
     double wav_seconds(const std::string&) override { return seconds; }
