@@ -12,7 +12,8 @@ the runtime libraries the built server needs, copied beside it.
   python tools/cuda_redist.py bundle <toolkit folder> <installed folder>
       Every library in <installed folder>/bin needs (dumpbin /dependents on
       Windows, in the Visual Studio environment; readelf -d on Linux) that
-      the toolkit holds (bin/ on Windows, lib/ on Linux) or, on Windows,
+      the toolkit holds (bin/ or, from CUDA 13, bin/x64/ on Windows; lib/ on
+      Linux) or, on Windows,
       Visual Studio's C++ runtime folders (VCToolsRedistDir's
       x64/Microsoft.VC*.CRT and x64/Microsoft.VC*.OpenMP, never System32)
       hold is copied into bin/, its own dependencies followed. The system's
@@ -143,7 +144,8 @@ def dependencies(path):
 def bundle(toolkit, installed):
     toolkit, installed = Path(toolkit), Path(installed)
     bin_dir = installed / "bin"
-    sources = [toolkit / ("bin" if WINDOWS else "lib")]
+    # CUDA 13 on Windows keeps its DLLs in bin/x64, 12.x in bin.
+    sources = [toolkit / "bin", toolkit / "bin" / "x64"] if WINDOWS else [toolkit / "lib"]
     if WINDOWS:
         redist = Path(os.environ["VCToolsRedistDir"])
         sources += [*redist.glob("x64/Microsoft.VC*.CRT"), *redist.glob("x64/Microsoft.VC*.OpenMP")]
