@@ -35,8 +35,8 @@ fi
 [ -f models.txt ] || { echo "models.txt is missing: unpack the zip again."; exit 1; }
 files=()
 while read -r need _role repo rev path bytes _ || [ -n "${need:-}" ]; do
+    need=${need%$'\r'}; bytes=${bytes%$'\r'}  # a list saved with Windows line ends
     case "$need" in '' | '#'*) continue ;; esac
-    bytes=${bytes%$'\r'}  # a list saved with Windows line ends
     case "$bytes" in '' | *[!0-9]*) echo "models.txt: no size in bytes in: $need $_role $repo $rev $path"; exit 1 ;; esac
     if [ "$need" = all ] || [ "$need" = "$model" ]; then
         files+=("$endpoint/$repo/resolve/$rev/$path ${path##*/} $bytes")

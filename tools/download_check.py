@@ -22,7 +22,9 @@ requests at about 1 MB/s. Cases, each a fresh folder:
   list    the script takes repository, revision and size from models.txt:
           with the tokenizer's revision changed it asks the fake for that
           revision; with the 1.5B's size changed it calls the present model
-          the wrong size.
+          the wrong size;
+  crlf    models.txt saved with Windows line ends and an empty row: read as
+          without them, both models present, nothing fetched, no complaint.
 --mode runs only that case.
 The table goes to download_check.txt in the system temp folder; at most a
 few summary lines are printed. Exit code 0 when every case passed.
@@ -42,7 +44,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIST = os.path.join(ROOT, "scripts", "models.txt")
 RATE = 1024 * 1024  # bytes per second
-MODES = ("resume", "429", "401", "symlink", "lowercase", "list")
+MODES = ("resume", "429", "401", "symlink", "lowercase", "list", "crlf")
 
 
 def read_list(text):
@@ -58,6 +60,8 @@ with open(LIST) as _f:
     LIST_TEXT = _f.read()
 TOKENIZER_ROW = row_of(read_list(LIST_TEXT), "all", "tokenizer")
 MODEL_ROW = row_of(read_list(LIST_TEXT), "1.5B", "model")
+# the same list saved with Windows line ends, an empty row after its first line
+CRLF_TEXT = LIST_TEXT.replace("\n", "\r\n").replace("\r\n", "\r\n\r\n", 1)
 TOKENIZER = TOKENIZER_ROW[4].split("/")[-1]
 MODEL = MODEL_ROW[4].split("/")[-1]
 
@@ -182,14 +186,16 @@ def check(models, large, script, fake, port, mode):
     fake.requests.clear()
     if mode == "list":
         return check_list(models, large, script, fake, port)
-    if mode in ("symlink", "lowercase"):
+    if mode in ("symlink", "lowercase", "crlf"):
         link = os.symlink if mode == "symlink" else os.link
-        d = folder_for(large, script, link, "model=1.5b" if mode == "lowercase" else "model=1.5B")
+        listed = CRLF_TEXT if mode == "crlf" else LIST_TEXT
+        d = folder_for(large, script, link, "model=1.5b" if mode == "lowercase" else "model=1.5B", listed)
         try:
             link(os.path.abspath(os.path.join(models, TOKENIZER)),
                  os.path.join(d, "models", TOKENIZER))
             rc, out = run_script(script, d, f"http://127.0.0.1:{port}")
-            ok = "wrong size" not in out and "is not 1.5B" not in out and not fake.requests
+            ok = ("wrong size" not in out and "is not 1.5B" not in out and "no size in bytes" not in out
+                  and not fake.requests)
             return ok, f"rc={rc} requests={len(fake.requests)} told: {out.strip().splitlines()[-1:]}"
         finally:
             shutil.rmtree(d, ignore_errors=True)
