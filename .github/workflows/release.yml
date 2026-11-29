@@ -9,7 +9,9 @@
 # GitHub release with both zips and their SHA256SUMS.
 # CUDA 12.8 from NVIDIA's redistributable archives; ggml's own default CUDA
 # architectures (none passed); GGML_NATIVE off, so the CPU code needs AVX2,
-# not the runner's CPU. Linux builds on Ubuntu 24.04 (glibc 2.39).
+# not the runner's CPU. Windows builds on windows-2022, the image with
+# Visual Studio 2022 (windows-2025 carries a newer one CUDA 12.8 refuses);
+# Linux on Ubuntu 24.04 (glibc 2.39).
 name: release
 
 on:
@@ -26,9 +28,10 @@ env:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - runner: windows-2025
+          - runner: windows-2022
             system: windows
           - runner: ubuntu-24.04
             system: linux
