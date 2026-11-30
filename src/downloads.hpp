@@ -24,10 +24,10 @@
 namespace stvv {
 
 // Writes the lines for the folder root (models.txt, settings.txt, models/);
-// endpoint replaces https://huggingface.co in the URLs. With save, model is
-// first written into settings.txt. Returns 0, or 1 after one line saying
-// what is wrong with models.txt or settings.txt.
-int downloads(const std::filesystem::path& root, const std::string& endpoint,
+// endpoint, every trailing / dropped, replaces https://huggingface.co in the
+// URLs. With save, model is first written into settings.txt. Returns 0, or 1
+// after one line saying what is wrong with models.txt or settings.txt.
+int downloads(const std::filesystem::path& root, std::string endpoint,
               std::optional<ModelKind> model, bool save, std::ostream& out);
 
 }  // namespace stvv

@@ -123,7 +123,6 @@ int downloads(const Options& o) {
 #endif
     std::string endpoint = "https://huggingface.co";
     if (const char* e = std::getenv("HF_ENDPOINT"); e && *e) endpoint = e;
-    while (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
     const int rc = stvv::downloads(".", endpoint,
                                    o.model_given ? std::optional(o.kind) : std::nullopt, o.save,
                                    std::cout);

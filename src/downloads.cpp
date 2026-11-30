@@ -58,8 +58,9 @@ std::uint64_t missing(const fs::path& models, const std::vector<ListRow>& rows, 
 
 }  // namespace
 
-int downloads(const fs::path& root, const std::string& endpoint, std::optional<ModelKind> model,
+int downloads(const fs::path& root, std::string endpoint, std::optional<ModelKind> model,
               bool save, std::ostream& out) {
+    while (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
     std::string list;
     if (!read_file(root / "models.txt", list)) {
         out << "models.txt is missing: unpack the zip again.\n";

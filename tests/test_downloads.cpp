@@ -105,3 +105,27 @@ TEST_CASE("--downloads: a broken settings.txt or a missing models.txt is one lin
     write(d.path / "settings.txt", "model=2B\n");
     CHECK(run(d, std::nullopt, false, 1) == "settings.txt: model=2B is not 1.5B or 0.5B\n");
 }
+
+TEST_CASE("--downloads --save: a read-only settings.txt is 'saved no', the lines still come") {
+    TempDir d;
+    write(d.path / "models.txt", kList);
+    const auto settings = d.path / "settings.txt";
+    write(settings, "model=1.5B\n");
+    namespace fs = std::filesystem;
+    fs::permissions(settings, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                    fs::perm_options::remove);
+    const std::string out = run(d, ModelKind::Realtime05B, true);
+    fs::permissions(settings, fs::perms::owner_write, fs::perm_options::add);  // TempDir removes it
+    CHECK(out.find("model 0.5B\nother 1.5B 1 3.0\nsaved no\nfile ") != std::string::npos);
+    CHECK(read(settings) == "model=1.5B\n");
+}
+
+TEST_CASE("--downloads: every trailing / of the endpoint goes; GB rounds a tie to even, as awk") {
+    TempDir d;
+    write(d.path / "models.txt", "1.5B model r/m 2 m.gguf 1000\n0.5B model r/t 1 s.gguf 1250000000\n");
+    write(d.path / "settings.txt", "model=1.5B\n");
+    std::ostringstream out;
+    CHECK(downloads(d.path, "http://h//", std::nullopt, false, out) == 0);
+    CHECK(out.str().find("other 0.5B 2 1.2\nfile http://h/r/m/resolve/2/m.gguf m.gguf 1000\n") !=
+          std::string::npos);
+}
