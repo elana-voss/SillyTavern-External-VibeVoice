@@ -50,19 +50,25 @@ size_of() { stat -L -c %s "$1" 2>/dev/null || echo 0; }  # -L: a model linked in
 # Sets the first model= line of settings.txt to $1 (in the forms read above:
 # a BOM, spaces, tab, any case), keeping the other lines and their line ends.
 set_model() {
-    awk -v to="$1" 'NR == 1 { sub(/^\xEF\xBB\xBF/, "") }
+    # the BOM passed as a string: mawk, Debian's awk, may not read \x in a regex
+    awk -v to="$1" -v bom="$(printf '\357\273\277')" 'NR == 1 { sub("^" bom, "") }
         !done && tolower($0) ~ /^[[:space:]]*model[[:space:]]*=/ {
             print "model=" to (/\r$/ ? "\r" : ""); done = 1; next }
-        { print }' settings.txt > settings.txt.new && mv settings.txt.new settings.txt
+        { print }' settings.txt > settings.txt.new && mv -f settings.txt.new settings.txt && return 0
+    rm -f settings.txt.new
+    return 1
 }
 
 # ---------- the other model: its number within 5 seconds switches ----------
 if [ "$asked" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
     if [ "$model" = 1.5B ]; then other=0.5B key=2; else other=1.5B key=1; fi  # as in the first-start question
-    missing=0
+    missing=0  # what the download will fetch: absent files less their .part (a wrong-size file is download()'s error)
     for r in "${rows[@]}"; do
         read -r need _url name bytes <<< "$r"
-        [ "$need" = "$other" ] && [ "$(size_of "models/$name")" != "$bytes" ] && missing=$((missing + bytes))
+        [ "$need" = "$other" ] && [ ! -e "models/$name" ] || continue
+        part=$(size_of "models/$name.part")
+        [ "$part" -gt "$bytes" ] && part=0  # download() starts it again
+        missing=$((missing + bytes - part))
     done
     size=""
     [ "$missing" -gt 0 ] && size=$(LC_ALL=C awk -v b="$missing" 'BEGIN { printf " (%.1f GB download)", b / 1e9 }')
@@ -75,9 +81,9 @@ if [ "$asked" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
         [ "$rc" -gt 128 ] && continue  # timed out
         [ "$rc" -ne 0 ] && break  # input closed
         if [ "$k" = "$key" ]; then  # any other key is ignored
-            set_model "$other"
             model=$other
-            echo "Saved in settings.txt: $model from now on."
+            if set_model "$other"; then echo "Saved in settings.txt: $model from now on."
+            else echo "Could not save settings.txt (read-only?): $model only this time."; fi
             break
         fi
     done

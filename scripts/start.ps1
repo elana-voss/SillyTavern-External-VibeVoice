@@ -79,9 +79,13 @@ function Set-Model([string]$path, [string]$to) {
 if (-not $asked -and -not $DownloadOnly -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
     $other = if ($model -eq '1.5B') { '0.5B' } else { '1.5B' }
     $key = if ($other -eq '1.5B') { '1' } else { '2' }  # as in the first-start question
-    $missing = 0
+    $missing = 0  # what the download will fetch: absent files less their .part (a wrong-size file is Get-Download's error)
     foreach ($r in $rows) {
-        if ($r[0] -eq $other -and (Get-Have (Join-Path $root "models\$($r[2])")) -ne $r[3]) { $missing += $r[3] }
+        $dest = Join-Path $root "models\$($r[2])"
+        if ($r[0] -ne $other -or (Test-Path -LiteralPath $dest)) { continue }
+        $part = [Math]::Max([long]0, (Get-Have "$dest.part"))
+        if ($part -gt $r[3]) { $part = 0 }  # Get-Download starts it again
+        $missing += $r[3] - $part
     }
     $size = if ($missing -gt 0) { ' ({0} GB download)' -f ($missing / 1e9).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) } else { '' }
     while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }  # keys pressed before the question
