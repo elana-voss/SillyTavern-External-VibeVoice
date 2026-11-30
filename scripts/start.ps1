@@ -1,5 +1,7 @@
 # start.ps1 - run by start.bat: asks for the model at the first start
-# (remembered in settings.txt), then downloads what that model needs
+# (remembered in settings.txt); at a later start it names the model and for
+# 5 seconds the other model's number (1 or 2) switches to it and saves that
+# (no wait with -DownloadOnly or redirected input or output). Then it downloads what that model needs
 # (models.txt lists it) into models\ with curl.exe: each file to <file>.part, resumed where it stopped
 # (-C -), renamed when complete, with a bar showing percent and time left.
 # HF_TOKEN, when set, is sent as "Authorization: Bearer"; HF_ENDPOINT
@@ -16,6 +18,7 @@ $endpoint = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT.TrimEnd('/') } else { 'http
 
 # ---------- the model ----------
 $settings = Join-Path $root 'settings.txt'
+$asked = $false
 if (-not (Test-Path -LiteralPath $settings)) {
     Write-Host 'Which VibeVoice model?'
     Write-Host '  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 4 GB of graphics memory)'
@@ -23,7 +26,8 @@ if (-not (Test-Path -LiteralPath $settings)) {
     $answer = Read-Host 'Choose 1 or 2 [1]'
     $choice = if ($answer.Trim() -eq '2') { '0.5B' } else { '1.5B' }
     Set-Content -LiteralPath $settings -Value "model=$choice" -Encoding ASCII
-    Write-Host "Saved in settings.txt (edit model= there to change it)."
+    Write-Host 'Saved in settings.txt. To change it later, press its number while the server starts.'
+    $asked = $true
 }
 $line = Get-Content -LiteralPath $settings | Where-Object { $_ -match '^\s*model\s*=' } | Select-Object -First 1
 $model = if ($line) { ($line -split '=', 2)[1].Trim() } else { '' }
@@ -31,14 +35,15 @@ if ($model -ne '1.5B' -and $model -ne '0.5B') {
     Write-Host "settings.txt: model=$model is not 1.5B or 0.5B"
     exit 1
 }
+$model = if ($model -eq '1.5B') { '1.5B' } else { '0.5B' }  # -eq ignores case: written as 1.5B or 0.5B
 
-# ---------- what it needs: url, file, size in bytes, from models.txt ----------
+# ---------- what each model needs: model, url, file, size in bytes, from models.txt ----------
 $list = Join-Path $root 'models.txt'
 if (-not (Test-Path -LiteralPath $list)) {
     Write-Host 'models.txt is missing: unpack the zip again.'
     exit 1
 }
-$files = @()
+$rows = @()
 foreach ($row in Get-Content -LiteralPath $list) {
     $f = @($row.Trim() -split '\s+')  # need role repo rev path bytes; an empty row gives @('')
     if (-not $f[0] -or $f[0].StartsWith('#')) { continue }
@@ -46,9 +51,56 @@ foreach ($row in Get-Content -LiteralPath $list) {
         Write-Host "models.txt: no size in bytes in: $row"
         exit 1
     }
-    if ($f[0] -eq 'all' -or $f[0] -eq $model) {  # -eq ignores case, as the check of model= above
-        $files += , @("$endpoint/$($f[2])/resolve/$($f[3])/$($f[4])", ($f[4] -split '/')[-1], [long]$f[5])  # the comma keeps it nested
+    $rows += , @($f[0], "$endpoint/$($f[2])/resolve/$($f[3])/$($f[4])", ($f[4] -split '/')[-1], [long]$f[5])  # the comma keeps it nested
+}
+
+function Get-Have([string]$path) {
+    # opened, a symbolic link counts by its target (Get-Item's Length is 0 for a link)
+    if (-not (Test-Path -LiteralPath $path)) { return -1 }
+    $f = [System.IO.File]::OpenRead($path)
+    $have = $f.Length
+    $f.Close()
+    return $have
+}
+
+# Sets the first model= line of settings.txt to $to (in the forms read above:
+# a BOM, spaces, tab, any case), keeping the other lines; written in ASCII.
+function Set-Model([string]$path, [string]$to) {
+    $done = $false
+    $text = foreach ($l in @(Get-Content -LiteralPath $path)) {
+        if (-not $done -and $l -match '^\s*model\s*=') { "model=$to"; $done = $true } else { $l }
     }
+    Set-Content -LiteralPath $path -Value $text -Encoding ASCII
+}
+
+# ---------- the other model: its number within 5 seconds switches ----------
+# Only in a console of its own: start.bat run by a check or with redirected
+# input never waits (KeyAvailable throws there).
+if (-not $asked -and -not $DownloadOnly -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+    $other = if ($model -eq '1.5B') { '0.5B' } else { '1.5B' }
+    $key = if ($other -eq '1.5B') { '1' } else { '2' }  # as in the first-start question
+    $missing = 0
+    foreach ($r in $rows) {
+        if ($r[0] -eq $other -and (Get-Have (Join-Path $root "models\$($r[2])")) -ne $r[3]) { $missing += $r[3] }
+    }
+    $size = if ($missing -gt 0) { ' ({0} GB download)' -f ($missing / 1e9).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) } else { '' }
+    while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }  # keys pressed before the question
+    Write-Host "Loading $model. Press $key within 5 seconds to use $other instead$size."
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 5) {
+        if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 50; continue }
+        if ([string][Console]::ReadKey($true).KeyChar -eq $key) {  # any other key is ignored
+            Set-Model $settings $other
+            $model = $other
+            Write-Host "Saved in settings.txt: $model from now on."
+            break
+        }
+    }
+}
+
+$files = @()
+foreach ($r in $rows) {
+    if ($r[0] -eq 'all' -or $r[0] -eq $model) { $files += , @($r[1], $r[2], $r[3]) }  # -eq ignores case, as the check of model= above
 }
 
 function Format-Size([double]$b) {
@@ -77,11 +129,8 @@ function Show-Bar([string]$name, [long]$have, [long]$size, [double]$rate) {
 function Get-Download([string]$url, [string]$name, [long]$size) {
     $script:barWidth = 0
     $dest = Join-Path $root "models\$name"
-    if (Test-Path -LiteralPath $dest) {
-        # opened, a symbolic link counts by its target (Get-Item's Length is 0 for a link)
-        $f = [System.IO.File]::OpenRead($dest)
-        $have = $f.Length
-        $f.Close()
+    $have = Get-Have $dest
+    if ($have -ge 0) {
         if ($have -eq $size) { return $true }
         Write-Host "models\$name has the wrong size; delete it and start again."
         return $false

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # start.sh - starts the VibeVoice server for SillyTavern on Linux: the first
-# time it asks for the model (saved in settings.txt), then downloads what that
-# model needs (models.txt lists it) into models/ with curl: each file to <file>.part, resumed where
+# time it asks for the model (saved in settings.txt); at a later start it
+# names the model and for 5 seconds the other model's number (1 or 2)
+# switches to it and saves that (no wait when input or output is not a
+# terminal). Then it downloads what that model needs (models.txt lists it) into models/ with curl: each file to <file>.part, resumed where
 # it stopped (-C -), renamed when complete, with a bar showing percent and
 # time left. HF_TOKEN, when set, is sent as "Authorization: Bearer";
 # HF_ENDPOINT replaces https://huggingface.co (a mirror). Then the server
@@ -13,6 +15,7 @@ endpoint="${HF_ENDPOINT:-https://huggingface.co}"
 endpoint="${endpoint%/}"
 
 # ---------- the model ----------
+asked=0
 if [ ! -f settings.txt ]; then
     echo "Which VibeVoice model?"
     echo "  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 4 GB of graphics memory)"
@@ -20,7 +23,8 @@ if [ ! -f settings.txt ]; then
     read -r -p "Choose 1 or 2 [1]: " answer
     if [ "${answer// /}" = "2" ]; then choice=0.5B; else choice=1.5B; fi
     echo "model=$choice" > settings.txt
-    echo "Saved in settings.txt (edit model= there to change it)."
+    echo "Saved in settings.txt. To change it later, press its number while the server starts."
+    asked=1
 fi
 # The key and the value in any case, a UTF-8 BOM dropped, as start.ps1 reads
 # it on Windows.
@@ -31,19 +35,59 @@ if [ "$model" != "1.5B" ] && [ "$model" != "0.5B" ]; then
     exit 1
 fi
 
-# ---------- what it needs: url file size-in-bytes, from models.txt ----------
+# ---------- what each model needs: model url file size-in-bytes, from models.txt ----------
 [ -f models.txt ] || { echo "models.txt is missing: unpack the zip again."; exit 1; }
-files=()
+rows=()
 while read -r need _role repo rev path bytes _ || [ -n "${need:-}" ]; do
     need=${need%$'\r'}; bytes=${bytes%$'\r'}  # a list saved with Windows line ends
     case "$need" in '' | '#'*) continue ;; esac
     case "$bytes" in '' | *[!0-9]*) echo "models.txt: no size in bytes in: $need $_role $repo $rev $path"; exit 1 ;; esac
-    if [ "$need" = all ] || [ "$need" = "$model" ]; then
-        files+=("$endpoint/$repo/resolve/$rev/$path ${path##*/} $bytes")
-    fi
+    rows+=("$need $endpoint/$repo/resolve/$rev/$path ${path##*/} $bytes")
 done < models.txt
 
 size_of() { stat -L -c %s "$1" 2>/dev/null || echo 0; }  # -L: a model linked into models/ counts by its target
+
+# Sets the first model= line of settings.txt to $1 (in the forms read above:
+# a BOM, spaces, tab, any case), keeping the other lines and their line ends.
+set_model() {
+    awk -v to="$1" 'NR == 1 { sub(/^\xEF\xBB\xBF/, "") }
+        !done && tolower($0) ~ /^[[:space:]]*model[[:space:]]*=/ {
+            print "model=" to (/\r$/ ? "\r" : ""); done = 1; next }
+        { print }' settings.txt > settings.txt.new && mv settings.txt.new settings.txt
+}
+
+# ---------- the other model: its number within 5 seconds switches ----------
+if [ "$asked" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
+    if [ "$model" = 1.5B ]; then other=0.5B key=2; else other=1.5B key=1; fi  # as in the first-start question
+    missing=0
+    for r in "${rows[@]}"; do
+        read -r need _url name bytes <<< "$r"
+        [ "$need" = "$other" ] && [ "$(size_of "models/$name")" != "$bytes" ] && missing=$((missing + bytes))
+    done
+    size=""
+    [ "$missing" -gt 0 ] && size=$(LC_ALL=C awk -v b="$missing" 'BEGIN { printf " (%.1f GB download)", b / 1e9 }')
+    while read -r -s -n 1 -t 0.01 _; do :; done  # keys pressed before the question
+    echo "Loading $model. Press $key within 5 seconds to use $other instead$size."
+    end=$((SECONDS + 5))
+    while [ "$SECONDS" -lt "$end" ]; do
+        read -r -s -n 1 -t $((end - SECONDS)) k
+        rc=$?  # the status decides, not the key: Enter reads as ''
+        [ "$rc" -gt 128 ] && continue  # timed out
+        [ "$rc" -ne 0 ] && break  # input closed
+        if [ "$k" = "$key" ]; then  # any other key is ignored
+            set_model "$other"
+            model=$other
+            echo "Saved in settings.txt: $model from now on."
+            break
+        fi
+    done
+fi
+
+files=()
+for r in "${rows[@]}"; do
+    read -r need url name bytes <<< "$r"
+    if [ "$need" = all ] || [ "$need" = "$model" ]; then files+=("$url $name $bytes"); fi
+done
 
 human() {  # bytes -> "1.23 GB" or "45.6 MB"
     awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.2f GB", b / 1073741824;
