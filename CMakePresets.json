@@ -1,0 +1,53 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "The server on the graphics card (CUDA), Release",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "VIBEVOICE_GGML_CUDA": "ON"
+      }
+    },
+    {
+      "name": "release-zip",
+      "inherits": "release",
+      "displayName": "The release zips (release.yml): Ninja, any AVX2 CPU, tests built",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "GGML_NATIVE": "OFF",
+        "STVV_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "test",
+      "displayName": "The tests (test.yml): no CUDA, no model; our warnings fail the build",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "STVV_BUILD_TESTS": "ON",
+        "STVV_WARNINGS_AS_ERRORS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "release", "configurePreset": "release", "configuration": "Release", "jobs": 4 },
+    {
+      "name": "test",
+      "configurePreset": "test",
+      "configuration": "Release",
+      "jobs": 4,
+      "targets": ["stvv-tests"]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "test",
+      "configurePreset": "test",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

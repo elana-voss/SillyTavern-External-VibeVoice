@@ -14,8 +14,9 @@
 # GitHub release with their SHA256SUMS, so the release holds the tested files.
 # CUDA 12.8 from NVIDIA's redistributable archives; ggml's own default CUDA
 # architectures (none passed); GGML_NATIVE off, so the CPU code needs AVX2,
-# not the runner's CPU. ccache keeps the compiled objects per system (on
-# Linux per runner image) and CUDA version; ccache's own hashes tell a
+# not the runner's CPU: CMakePresets.json's "release-zip" (Ninja into build/,
+# CUDA, GGML_NATIVE off, tests built), plus ccache here. ccache keeps the
+# compiled objects per system (on Linux per runner image) and CUDA version; ccache's own hashes tell a
 # changed source from an unchanged one, so a new vibevoice.cpp commit
 # recompiles only what it changed. Windows
 # builds on windows-2022, the image with Visual Studio 2022 (windows-2025
@@ -89,7 +90,7 @@ jobs:
           max-size: 2G
       - name: Configure
         run: >-
-          cmake -B build -G Ninja -DVIBEVOICE_GGML_CUDA=ON -DGGML_NATIVE=OFF -DSTVV_BUILD_TESTS=ON
+          cmake --preset release-zip
           -DGGML_CCACHE=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache ${{ matrix.options }}
       - name: Build
