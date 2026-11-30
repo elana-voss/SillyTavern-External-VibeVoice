@@ -38,6 +38,9 @@ option(STVV_WARNINGS_AS_ERRORS "Our targets' warnings fail the build (the test p
 function(stvv_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
+        # C4996 off: it calls standard getenv and fopen unsafe; their _s
+        # forms exist only on MSVC, and the code builds on GCC too.
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()
