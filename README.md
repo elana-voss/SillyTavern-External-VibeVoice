@@ -99,8 +99,9 @@ To add your own voice, use Add voice in the extension, or copy a WAV file
 into the `voices` folder. The server lists it at the next request.
 
 A good voice file is a clear recording of one person speaking. About 10
-seconds is enough; 60 seconds is the most it accepts. The name may hold only
-plain English letters, digits, spaces, `-` and `_`.
+seconds is enough; 60 seconds is the most it accepts. A longer clip with
+varied speech may help. The name may hold only plain English letters,
+digits, spaces, `-` and `_`.
 
 ## If the download stops
 
