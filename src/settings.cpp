@@ -23,8 +23,19 @@ std::string lower(std::string s) {
     return s;
 }
 
+// The text without its BOM: UTF-8 kept, UTF-16 (BOM FF FE or FE FF, as
+// Windows PowerShell's > and Notepad write it) narrowed, a unit over 0x7F as '?'.
 std::string without_bom(const std::string& text) {
-    return text.compare(0, kBom.size(), kBom) == 0 ? text.substr(kBom.size()) : text;
+    if (text.compare(0, kBom.size(), kBom) == 0) return text.substr(kBom.size());
+    const bool le = text.compare(0, 2, "\xFF\xFE") == 0, be = text.compare(0, 2, "\xFE\xFF") == 0;
+    if (!le && !be) return text;
+    std::string out;
+    for (size_t i = 2; i + 1 < text.size(); i += 2) {
+        const auto lo = static_cast<unsigned char>(text[le ? i : i + 1]);
+        const auto hi = static_cast<unsigned char>(text[le ? i + 1 : i]);
+        out += (hi == 0 && lo < 0x80) ? static_cast<char>(lo) : '?';
+    }
+    return out;
 }
 
 // The line is "<spaces>model<spaces>=..." in any case; value gets what

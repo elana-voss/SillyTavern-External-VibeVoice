@@ -65,6 +65,8 @@ if [ "$asked" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
 fi
 
 model=$(field model)
+# no model line: settings.txt could not be written at the first start
+[ -n "$model" ] || { echo "settings.txt: model= is not 1.5B or 0.5B"; exit 1; }
 files=()
 while read -r word rest; do
     [ "$word" = file ] && files+=("$rest")

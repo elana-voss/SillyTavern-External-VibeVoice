@@ -56,6 +56,31 @@ std::uint64_t missing(const fs::path& models, const std::vector<ListRow>& rows, 
     return sum;
 }
 
+// Writes text to path through path.new and a rename, so a failed write
+// leaves the file as it was; a read-only file is not replaced (on Linux too,
+// where a rename would). Whether the file now holds the text.
+bool saved(const fs::path& path, const std::string& text) {
+    std::error_code ec;
+    const auto      st = fs::status(path, ec);
+    if (!ec && fs::exists(st) && (st.permissions() & fs::perms::owner_write) == fs::perms::none) return false;
+    fs::path new_path = path;
+    new_path += ".new";
+    {
+        std::ofstream f(new_path, std::ios::binary | std::ios::trunc);
+        if (!f.is_open()) return false;
+        f << text;
+        f.close();
+        if (!f) {
+            fs::remove(new_path, ec);  // a part written; when it cannot go, the save failed already
+            return false;
+        }
+    }
+    fs::rename(new_path, path, ec);
+    if (!ec) return true;
+    fs::remove(new_path, ec);  // as above
+    return false;
+}
+
 }  // namespace
 
 int downloads(const fs::path& root, std::string endpoint, std::optional<ModelKind> model,
@@ -99,12 +124,7 @@ int downloads(const fs::path& root, std::string endpoint, std::optional<ModelKin
     lines << "model " << model_label(*model) << "\n";
     lines << "other " << model_label(other) << " " << (other == ModelKind::Large15B ? "1" : "2")
         << (fetch > 0 ? " " + gb(fetch) : "") << "\n";
-    if (save) {
-        std::ofstream f(settings_path, std::ios::binary | std::ios::trunc);
-        f << with_model(settings, *model);
-        f.close();
-        lines << "saved " << (f ? "yes" : "no") << "\n";
-    }
+    if (save) lines << "saved " << (saved(settings_path, with_model(settings, *model)) ? "yes" : "no") << "\n";
     for (const ListRow& r : rows)
         if (r.for_model(*model))
             lines << "file " << endpoint << "/" << r.repo << "/resolve/" << r.rev << "/" << r.path << " "

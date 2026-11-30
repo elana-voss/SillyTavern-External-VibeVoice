@@ -120,6 +120,29 @@ TEST_CASE("--downloads --save: a read-only settings.txt is 'saved no', the lines
     CHECK(read(settings) == "model=1.5B\n");
 }
 
+TEST_CASE("settings.txt in UTF-16 (PowerShell 5.1's >, Notepad) is read and rewritten as text") {
+    const auto utf16 = [](const std::string& s, bool le) {
+        std::string out = le ? "\xFF\xFE" : "\xFE\xFF";
+        for (const char c : s) out += le ? std::string{c, '\0'} : std::string{'\0', c};
+        return out;
+    };
+    ModelKind k = ModelKind::Large15B;
+    CHECK(settings_model(utf16("model=0.5B\r\n", true), k) == "");
+    CHECK(k == ModelKind::Realtime05B);
+    CHECK(settings_model(utf16("Model = 1.5B\r\n", false), k) == "");
+    CHECK(k == ModelKind::Large15B);
+    CHECK(with_model(utf16("x=1\r\nmodel=1.5B\r\n", true), ModelKind::Realtime05B) == "x=1\r\nmodel=0.5B\r\n");
+}
+
+TEST_CASE("--downloads --save: a failed write leaves settings.txt as it was") {
+    TempDir d;
+    write(d.path / "models.txt", kList);
+    write(d.path / "settings.txt", "model=1.5B\n");
+    std::filesystem::create_directories(d.path / "settings.txt.new");  // the new file cannot be written
+    CHECK(run(d, ModelKind::Realtime05B, true).find("saved no\n") != std::string::npos);
+    CHECK(read(d.path / "settings.txt") == "model=1.5B\n");
+}
+
 TEST_CASE("--downloads: every trailing / of the endpoint goes; GB rounds a tie to even, as awk") {
     TempDir d;
     write(d.path / "models.txt", "1.5B model r/m 2 m.gguf 1000\n0.5B model r/t 1 s.gguf 1250000000\n");

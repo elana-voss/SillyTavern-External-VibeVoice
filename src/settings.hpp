@@ -1,6 +1,7 @@
 // settings.hpp - settings.txt, where the start scripts keep the model: its
 // first line of the form "model = 1.5B" (spaces, tabs, any case of key and
-// value, a UTF-8 BOM before it) counts. Read and rewritten only here, by the
+// value, a UTF-8 BOM before it, or the file in UTF-16) counts. Read and
+// rewritten (as plain text) only here, by the
 // server's --downloads mode (downloads.hpp); the scripts write the first one.
 #pragma once
 
