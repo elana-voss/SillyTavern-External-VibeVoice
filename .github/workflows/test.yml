@@ -28,3 +28,5 @@ jobs:
       - run: cmake --preset test
       - run: cmake --build --preset test
       - run: ctest --preset test
+      - run: python3 tools/test_make_voices.py
+        if: runner.os == 'Linux'

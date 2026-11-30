@@ -4,15 +4,15 @@ Corpus (version 0.92, mic1 FLAC files), and checks made voices.
     python tools/make_voices.py make --flac DIR [--flac DIR ...]
         --speaker-info speaker-info.txt --out voices [--seconds 30]
         [--gap 0.6] [--first 3] [--ffmpeg ffmpeg] p341 p284 ...
-    python tools/make_voices.py check [--gap 0.6] [--table FILE] voices/VCTK-*.wav
+    python tools/make_voices.py check [--gap 0.6] [--seconds 30] [--table FILE] voices/VCTK-*.wav
 
 make: for each speaker, its utterances pNNN_UUU_mic1.flac (found anywhere
 under the --flac folders, the corpus's wav48_silence_trimmed/ or a flat
 folder) from number --first up are decoded by ffmpeg to 24 kHz mono 16-bit,
 each trimmed of leading and trailing silence and joined with --gap seconds
 of digital silence until the voice reaches --seconds (an utterance that
-would carry it past --seconds + 2 is skipped; a voice under --seconds - 5
-is not written). Trim: 20 ms frames; a frame
+would carry it past --seconds + 2 is skipped; a voice with no utterance or
+under --seconds - 5 is not written, exit code 1). Trim: 20 ms frames; a frame
 is loud at an RMS of at least 3 % of the utterance's loudest frame; kept
 from the first loud frame minus 50 ms to the last plus 100 ms (VCTK's
 noise floor is too high for a fixed dB threshold). The file is named
@@ -20,13 +20,16 @@ VCTK-<id>-<woman|man>-<accent>.wav, the accent as speaker-info.txt writes it.
 
 check: per WAV its format, length and every run of digital silence of
 0.1 s or more (VCTK's recordings have none, so these are the joins); a WAV
-fails unless it is 24 kHz mono 16-bit, 25 to 32 s long and every such run
-is --gap long (to one 20 ms frame). The table goes to --table (default
+fails unless it is 24 kHz mono 16-bit, --seconds - 5 to --seconds + 2 s long
+(--seconds as given to make), has at least one join and every join is --gap
+long (to one 20 ms frame). A wildcard in a path is expanded here (cmd and
+PowerShell do not). The table goes to --table (default
 check_voices.txt in the temp folder: voices/ is installed whole); prints a
 summary. Exit code 0 when every WAV passed.
 """
 import argparse
 import array
+import glob
 import math
 import os
 import re
@@ -39,7 +42,7 @@ RATE = 24000
 FRAME = RATE // 50  # 20 ms
 LOUD = 0.03  # of the loudest frame's RMS
 LEAD, TAIL = RATE // 20, RATE // 10  # 50 ms before, 100 ms after
-MIN_S, MAX_S = 25.0, 32.0  # what check accepts
+BELOW, ABOVE = 5.0, 2.0  # a voice is --seconds - 5 to --seconds + 2 long
 
 
 def accents(path):
@@ -93,7 +96,7 @@ def make_voice(args, speaker, files):
         if not part:
             continue
         add = (gap if pcm else array.array("h")) + part
-        if (len(pcm) + len(add)) / RATE > args.seconds + 2:
+        if (len(pcm) + len(add)) / RATE > args.seconds + ABOVE:
             continue
         pcm += add
         used += 1
@@ -103,9 +106,6 @@ def make_voice(args, speaker, files):
 
 
 def write_wav(path, pcm):
-    if sys.byteorder == "big":
-        pcm = array.array("h", pcm)
-        pcm.byteswap()
     with wave.open(path, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
@@ -125,7 +125,7 @@ def make(args):
         files = utterances(args.flac, s, args.first)
         pcm, used = make_voice(args, s, files)
         name = f"VCTK-{s}-{info[s][0]}-{info[s][1]}.wav"
-        short = len(pcm) / RATE < args.seconds - 5  # every utterance left was too long
+        short = not pcm or len(pcm) / RATE < args.seconds - BELOW  # no or only too long utterances
         if short:
             bad += 1
         else:
@@ -153,20 +153,19 @@ def silences(a, rate):
 
 def check(args):
     rows, bad, lengths = [], 0, []
-    for path in args.wavs:
+    paths = [p for w in args.wavs for p in (sorted(glob.glob(w)) or [w])]  # cmd, PowerShell do not expand
+    for path in paths:
         with wave.open(path, "rb") as w:
             ch, width, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
             data = w.readframes(n)
         fmt_ok = (ch, width, rate) == (1, 2, RATE)
         a = array.array("h")
         if width == 2:
-            a.frombytes(data[:len(data) // 2 * 2])
-            if sys.byteorder == "big":
-                a.byteswap()
+            a.frombytes(data[:len(data) // 2 * 2])  # readframes returns native order
         runs = silences(a, rate) if fmt_ok else []
         secs = n / rate if rate else 0.0
-        gaps_ok = all(abs(length - args.gap) <= 0.02 for _, length in runs)
-        ok = fmt_ok and MIN_S <= secs <= MAX_S and gaps_ok
+        gaps_ok = bool(runs) and all(abs(length - args.gap) <= 0.02 for _, length in runs)
+        ok = fmt_ok and args.seconds - BELOW <= secs <= args.seconds + ABOVE and gaps_ok
         bad += not ok
         lengths.append(secs)
         rows.append(f"{'ok' if ok else 'FAIL'}\t{os.path.basename(path)}\t{rate} Hz {ch} ch "
@@ -198,6 +197,7 @@ def main():
     m.add_argument("speakers", nargs="+")
     c = sub.add_parser("check")
     c.add_argument("--gap", type=float, default=0.6)
+    c.add_argument("--seconds", type=float, default=30.0)
     c.add_argument("--table", default=os.path.join(tempfile.gettempdir(), "check_voices.txt"))
     c.add_argument("wavs", nargs="+")
     args = ap.parse_args()
