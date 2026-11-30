@@ -190,13 +190,17 @@ curl -F name=Alice -F file=@alice.wav http://127.0.0.1:8095/voices
 
 CMake 3.28 or later, a C++17 compiler, and for the graphics card the CUDA
 toolkit. vibevoice.cpp (at a pinned commit, with its ggml and libsoxr),
-cpp-httplib and nlohmann/json are fetched by CMake.
+cpp-httplib and nlohmann/json are fetched by CMake. The configurations
+are presets in `CMakePresets.json`.
 
 ```
-cmake -B build -DVIBEVOICE_GGML_CUDA=ON
-cmake --build build -j 4 --config Release
+cmake --preset release
+cmake --build --preset release
 cmake --install build --config Release --prefix <folder>
 ```
+
+The tests (no model, no graphics card): `cmake --preset test`,
+`cmake --build --preset test`, `ctest --preset test`.
 
 `<folder>` then holds the scripts, `models.txt` (the files each model
 needs: repository, revision, size; only the server reads it, the start

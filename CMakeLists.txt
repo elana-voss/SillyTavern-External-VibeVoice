@@ -4,10 +4,13 @@
 # FetchContent, each pinned by commit or hash, doctest too with
 # STVV_BUILD_TESTS. Every program and library lands in build/bin. The test
 # "layers" fails when a source file names a library outside the file that
-# wraps it (tests/layers.cmake).
+# wraps it (tests/layers.cmake). Our targets (stvv_core, the server,
+# stvv-tests) build with warnings on (stvv_warnings), as errors with
+# STVV_WARNINGS_AS_ERRORS. The configurations are presets
+# (CMakePresets.json): release (CUDA), release-zip (release.yml), test.
 #
-#   cmake -B build [-DVIBEVOICE_GGML_CUDA=ON] [-DSTVV_BUILD_TESTS=ON]
-#   cmake --build build -j 4 --config Release
+#   cmake --preset release
+#   cmake --build --preset release
 #   cmake --install build --config Release --prefix <release folder>
 cmake_minimum_required(VERSION 3.28)
 # Release unless asked otherwise; set before project(), which would make
