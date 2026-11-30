@@ -43,7 +43,8 @@ voices in a dropdown and adds new voices from a WAV file.
    device, enter this computer's address instead.
 
 Options after the script name go to the server, for example
-`start.bat --port 9000`. The server answers any device that can reach the
+`start.bat --port 9000`. `--log` prints each spoken text on one line, then
+its audio length in seconds. The server answers any device that can reach the
 port; it has no password.
 
 ## Downloads

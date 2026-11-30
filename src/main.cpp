@@ -2,7 +2,7 @@
 // HTTP API (server.hpp) until the window is closed or Ctrl+C.
 //
 //   st-vibevoice-server [--model 1.5B|0.5B] [--models models] [--voices voices]
-//                       [--host 0.0.0.0] [--port 8095]
+//                       [--host 0.0.0.0] [--port 8095] [--log]
 //
 // The start scripts run it from the server folder, so the default folders
 // are relative to it: models.txt names the tokenizer and the model files
@@ -16,6 +16,12 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 #include "model_files.hpp"
 #include "server.hpp"
@@ -32,13 +38,14 @@ struct Options {
     std::string     voices = "voices";
     std::string     host   = "0.0.0.0";
     int             port   = 8095;
+    bool            log    = false;  // --log: one line per spoken text
 };
 
 int usage(const char* why) {
     if (why) std::fprintf(stderr, "%s\n", why);
     std::fprintf(stderr,
                  "usage: st-vibevoice-server [--model 1.5B|0.5B] [--models DIR] "
-                 "[--voices DIR] [--host ADDR] [--port N]\n");
+                 "[--voices DIR] [--host ADDR] [--port N] [--log]\n");
     return 2;
 }
 
@@ -49,6 +56,10 @@ int parse(int argc, char** argv, Options& o) {
         if (a == "-h" || a == "--help") {
             usage(nullptr);  // its code 2 is for a wrong call; help exits 1
             return 1;
+        }
+        if (a == "--log") {
+            o.log = true;
+            continue;
         }
         if (i + 1 >= argc) return usage(("missing value after " + a).c_str());
         const std::string v = argv[++i];
@@ -80,6 +91,17 @@ bool need_file(const std::string& path) {
     std::fprintf(stderr, "missing %s: run the start script, which downloads it\n",
                  path.c_str());
     return false;
+}
+
+// --log: a line each to stdout, flushed; the console shows UTF-8 as sent.
+stvv::HttpServer::LogSink log_sink() {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    return [](const std::string& line) {
+        std::fprintf(stdout, "%s\n", line.c_str());
+        std::fflush(stdout);
+    };
 }
 
 }  // namespace
@@ -117,7 +139,7 @@ int main(int argc, char** argv) {
     stvv::VibeVoiceEngine engine("tmp");
     // The 0.5B's voices are its voice-*.gguf files beside the model.
     stvv::VoiceStore voices(o.kind, large ? o.voices : o.models);
-    stvv::HttpServer server(engine, voices);
+    stvv::HttpServer server(engine, voices, o.log ? log_sink() : stvv::HttpServer::LogSink{});
     if (server.bind(o.host, o.port) < 0) {
         std::fprintf(stderr, "cannot listen on %s:%d (is the server already running?)\n",
                      o.host.c_str(), o.port);

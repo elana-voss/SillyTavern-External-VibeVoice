@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "fake_engine.hpp"
@@ -32,8 +33,8 @@ struct Running {
     int         port;
     std::thread thread;
 
-    explicit Running(ModelKind kind = ModelKind::Large15B)
-        : voices(kind, dir.str()), server(engine, voices) {
+    explicit Running(ModelKind kind = ModelKind::Large15B, HttpServer::LogSink log = {})
+        : voices(kind, dir.str()), server(engine, voices, std::move(log)) {
         const bool large = kind == ModelKind::Large15B;
         dir.touch(large ? "Anna.wav" : "voice-Anna.gguf");
         dir.touch(large ? "Ben.wav" : "voice-Ben.gguf");
@@ -106,6 +107,29 @@ TEST_CASE("POST /render answers audio/wav with the engine's WAV") {
     CHECK(res->body == "RIFFfake");
     CHECK(r.engine.last_text == "Hello there.");
     CHECK(r.engine.last_voice_path == r.dir.str() + "/Ben.wav");
+}
+
+TEST_CASE("POST /render with a log sink: the text escaped on one line, then the length, one number") {
+    std::vector<std::string> lines;
+    Running r(ModelKind::Large15B, [&lines](const std::string& l) { lines.push_back(l); });
+    r.engine.next = RenderResult{true, wav(2.0), ""};
+    auto res = render(r, R"({"text":"Hi\nJ\u00fcrgen","voice":"Ben"})");
+    REQUIRE(res);
+    CHECK(res->status == 200);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0] == "#1 Hi\\nJ\xC3\xBCrgen");
+    CHECK(lines[1] == "#1 2.0 s");
+    render(r, R"({"text":"Again","voice":"Ben"})");
+    REQUIRE(lines.size() == 4);
+    CHECK(lines[2] == "#2 Again");
+}
+
+TEST_CASE("POST /render without a log sink prints no line and still answers") {
+    Running r;
+    r.engine.next = RenderResult{true, wav(2.0), ""};
+    auto res = render(r, R"({"text":"Hi","voice":"Ben"})");
+    REQUIRE(res);
+    CHECK(res->status == 200);
 }
 
 TEST_CASE("POST /render: the engine's failure reaches the user as 500 with its reason") {

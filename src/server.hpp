@@ -3,6 +3,7 @@
 // OPTIONS answered). server.cpp is the only file that names cpp-httplib.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -13,7 +14,11 @@ namespace stvv {
 
 class HttpServer {
 public:
-    HttpServer(Engine& engine, VoiceStore& voices);
+    // One call per log line (no line end); empty = no log (--log). A /render
+    // logs "#n <text>" (control characters escaped) and, when it succeeded,
+    // "#n <seconds> s"; errors stay with the console logger.
+    using LogSink = std::function<void(const std::string&)>;
+    HttpServer(Engine& engine, VoiceStore& voices, LogSink log = {});
     ~HttpServer();
     HttpServer(const HttpServer&) = delete;
     HttpServer& operator=(const HttpServer&) = delete;

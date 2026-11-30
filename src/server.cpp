@@ -15,9 +15,12 @@
 #include <atomic>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
+
+#include "wav_header.hpp"
 
 namespace stvv {
 
@@ -82,6 +85,24 @@ void send_upload_error(httplib::Response& res, UploadError e, const std::string&
     }
 }
 
+// The text on one line: newline, CR and tab as \n, \r, \t, other control
+// characters (and DEL) as \xNN; everything else, UTF-8 too, as it is.
+std::string escape_controls(const std::string& s) {
+    std::string out;
+    for (const char c : s) {
+        const auto u = static_cast<unsigned char>(c);
+        if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if (c == '\t') out += "\\t";
+        else if (u < 0x20 || u == 0x7f) {
+            char b[8];
+            std::snprintf(b, sizeof b, "\\x%02X", u);
+            out += b;
+        } else out += c;
+    }
+    return out;
+}
+
 }  // namespace
 
 struct HttpServer::Impl {
@@ -89,8 +110,10 @@ struct HttpServer::Impl {
     VoiceStore&      voices;
     httplib::Server  http;
     std::atomic<int> renders{0};  // renders running or waiting
+    std::atomic<int> logged{0};   // the number of the last logged text
+    LogSink          log;
 
-    Impl(Engine& e, VoiceStore& v) : engine(e), voices(v) {
+    Impl(Engine& e, VoiceStore& v, LogSink l) : engine(e), voices(v), log(std::move(l)) {
         http.set_payload_max_length(kMaxBody);
         // A second server must fail to bind the port, not share it:
         // cpp-httplib sets SO_REUSEPORT on Linux and SO_REUSEADDR on Windows,
@@ -169,6 +192,8 @@ struct HttpServer::Impl {
             return send_error(res, 400, "send JSON {\"text\": \"...\", \"voice\": \"...\"}");
         const std::string text  = body["text"].get<std::string>();
         const std::string voice = body["voice"].get<std::string>();
+        const int         number = log ? ++logged : 0;
+        if (log) log("#" + std::to_string(number) + " " + escape_controls(text));
         if (text.find_first_not_of(" \t\r\n") == std::string::npos)
             return send_error(res, 400, "the text is empty");
         // vibevoice.cpp takes a C string: a NUL would cut the text there.
@@ -187,6 +212,11 @@ struct HttpServer::Impl {
         // Nobody reads the answer; the logger prints it to the console.
         if (r.cancelled) return send_error(res, 499, r.error);
         if (!r.ok) return send_error(res, 500, r.error);
+        if (log) {
+            char secs[32];
+            std::snprintf(secs, sizeof secs, "%.1f", wav_header_seconds(r.wav));
+            log("#" + std::to_string(number) + " " + secs + " s");
+        }
         res.status = 200;
         res.set_content(r.wav, "audio/wav");
     }
@@ -207,8 +237,8 @@ struct HttpServer::Impl {
     }
 };
 
-HttpServer::HttpServer(Engine& engine, VoiceStore& voices)
-    : impl_(std::make_unique<Impl>(engine, voices)) {}
+HttpServer::HttpServer(Engine& engine, VoiceStore& voices, LogSink log)
+    : impl_(std::make_unique<Impl>(engine, voices, std::move(log))) {}
 
 HttpServer::~HttpServer() = default;
 
