@@ -1,15 +1,12 @@
 // vibevoice_engine.cpp - the Engine on vibevoice.cpp's C API: vv_capi_load
-// once, vv_capi_tts_cancellable per render (cancelled() is asked about once
-// per speech window or step; a cancelled render writes nothing) into a temp WAV that is read back and
-// removed, vv_load_wav to measure an uploaded WAV. vibevoice.cpp's error log
-// lines are printed to the console and the first error line of a call
-// becomes the error text.
+// once, vv_capi_tts_wav_buffer per render, its WAV handed back in memory
+// (cancelled() is asked about once per speech window or step; a cancelled
+// render hands back nothing), vv_load_wav to measure an uploaded WAV.
+// vibevoice.cpp's error log lines are printed to the console and the first
+// error line of a call becomes the error text.
 #include "vibevoice_engine.hpp"
 
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 
 #include "vibevoice.h"
 #include "vibevoice_capi.h"
@@ -23,6 +20,10 @@ thread_local std::string t_last_error;
 int ask_cancelled(void* user) {
     const auto* cancelled = static_cast<const Cancelled*>(user);
     return (*cancelled && (*cancelled)()) ? 1 : 0;
+}
+
+void keep_wav(const unsigned char* bytes, size_t n_bytes, void* user) {
+    static_cast<std::string*>(user)->assign(reinterpret_cast<const char*>(bytes), n_bytes);
 }
 
 void on_log(vv_log_level level, const char* msg, void* /*user*/) {
@@ -41,7 +42,7 @@ std::string failure(const char* what, int rc) {
 
 }  // namespace
 
-VibeVoiceEngine::VibeVoiceEngine(std::string tmp_dir) : tmp_dir_(std::move(tmp_dir)) {
+VibeVoiceEngine::VibeVoiceEngine() {
     vv_set_log_callback(on_log, nullptr);
 }
 
@@ -58,16 +59,12 @@ RenderResult VibeVoiceEngine::render(const std::string& text, const Voice& voice
                                      const Cancelled& cancelled) {
     std::lock_guard<std::mutex> lk(mu_);
     t_last_error.clear();
-    const std::string wav_path = (std::filesystem::path(tmp_dir_) / "render.wav").string();
-    std::error_code ec;
-    std::filesystem::remove(wav_path, ec);  // a leftover from a crashed run; absent is fine
-
     const char* ref = voice.path.c_str();
     const bool  large = kind_ == ModelKind::Large15B;
-    const int rc = vv_capi_tts_cancellable(
-        text.c_str(), large ? nullptr : ref, large ? &ref : nullptr, large ? 1 : 0,
-        wav_path.c_str(), 0, 0.0f, 0, 0, ask_cancelled, const_cast<Cancelled*>(&cancelled));
     RenderResult r;
+    const int rc = vv_capi_tts_wav_buffer(
+        text.c_str(), large ? nullptr : ref, large ? &ref : nullptr, large ? 1 : 0, 0, 0.0f, 0, 0,
+        ask_cancelled, const_cast<Cancelled*>(&cancelled), keep_wav, &r.wav);
     if (rc == VV_ERR_CANCELLED) {
         r.cancelled = true;
         r.error     = "the render was cancelled: the client closed the connection";
@@ -75,15 +72,6 @@ RenderResult VibeVoiceEngine::render(const std::string& text, const Voice& voice
     }
     if (rc != 0) {
         r.error = failure("rendering", rc);
-        return r;
-    }
-    {
-        std::ifstream in(wav_path, std::ios::binary);
-        r.wav.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
-    std::filesystem::remove(wav_path, ec);  // a file left behind is overwritten next time
-    if (r.wav.empty()) {
-        r.error = "rendering wrote no audio";
         return r;
     }
     r.ok = true;

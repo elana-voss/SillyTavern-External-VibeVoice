@@ -7,8 +7,8 @@
 // The start scripts run it from the server folder, so the default folders
 // are relative to it: models.txt names the tokenizer and the model files
 // (model_files.hpp), models/ holds them (and the 0.5B's voice-*.gguf),
-// voices/ the 1.5B's WAV voices, tmp/ the render's temp WAV. Paths reach
-// vibevoice.cpp's ANSI fopen: keep them ASCII.
+// voices/ the 1.5B's WAV voices. Paths reach vibevoice.cpp's ANSI fopen:
+// keep them ASCII.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -127,16 +127,9 @@ int main(int argc, char** argv) {
     const std::string tokenizer = (fs::path(o.models) / files.tokenizer).generic_string();
     if (!need_file(model) || !need_file(tokenizer)) return 1;
 
-    std::error_code ec;
-    fs::create_directories("tmp", ec);
-    if (ec) {
-        std::fprintf(stderr, "cannot create tmp: %s\n", ec.message().c_str());
-        return 1;
-    }
-
     // The port first: a second start stops before it loads a model onto the
     // card beside the running server's.
-    stvv::VibeVoiceEngine engine("tmp");
+    stvv::VibeVoiceEngine engine;
     // The 0.5B's voices are its voice-*.gguf files beside the model.
     stvv::VoiceStore voices(o.kind, large ? o.voices : o.models);
     stvv::HttpServer server(engine, voices, o.log ? log_sink() : stvv::HttpServer::LogSink{});
