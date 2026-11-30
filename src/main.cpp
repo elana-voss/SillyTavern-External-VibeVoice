@@ -3,7 +3,10 @@
 //
 //   st-vibevoice-server [--model 1.5B|0.5B] [--models models] [--voices voices]
 //                       [--host 0.0.0.0] [--port 8095] [--log]
+//   st-vibevoice-server --downloads [--model 1.5B|0.5B] [--save]
 //
+// --downloads loads no model: it prints what the start scripts fetch
+// (downloads.hpp) and exits; --save writes --model into settings.txt.
 // The start scripts run it from the server folder, so the default folders
 // are relative to it: models.txt names the tokenizer and the model files
 // (model_files.hpp), models/ holds them (and the 0.5B's voice-*.gguf),
@@ -12,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -20,9 +24,12 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #endif
 
+#include "downloads.hpp"
 #include "model_files.hpp"
 #include "server.hpp"
 #include "vibevoice_engine.hpp"
@@ -39,13 +46,17 @@ struct Options {
     std::string     host   = "0.0.0.0";
     int             port   = 8095;
     bool            log    = false;  // --log: one line per spoken text
+    bool            model_given = false;  // --model named
+    bool            downloads   = false;  // --downloads: print the files and exit
+    bool            save        = false;  // --save: with --downloads, --model into settings.txt
 };
 
 int usage(const char* why) {
     if (why) std::fprintf(stderr, "%s\n", why);
     std::fprintf(stderr,
                  "usage: st-vibevoice-server [--model 1.5B|0.5B] [--models DIR] "
-                 "[--voices DIR] [--host ADDR] [--port N] [--log]\n");
+                 "[--voices DIR] [--host ADDR] [--port N] [--log]\n"
+                 "       st-vibevoice-server --downloads [--model 1.5B|0.5B] [--save]\n");
     return 2;
 }
 
@@ -57,13 +68,14 @@ int parse(int argc, char** argv, Options& o) {
             usage(nullptr);  // its code 2 is for a wrong call; help exits 1
             return 1;
         }
-        if (a == "--log") {
-            o.log = true;
+        if (a == "--log" || a == "--downloads" || a == "--save") {
+            (a == "--log" ? o.log : a == "--downloads" ? o.downloads : o.save) = true;
             continue;
         }
         if (i + 1 >= argc) return usage(("missing value after " + a).c_str());
         const std::string v = argv[++i];
         if (a == "--model") {
+            o.model_given = true;
             if (v == "1.5B" || v == "1.5b") o.kind = stvv::ModelKind::Large15B;
             else if (v == "0.5B" || v == "0.5b") o.kind = stvv::ModelKind::Realtime05B;
             else return usage(("unknown model " + v + " (1.5B or 0.5B)").c_str());
@@ -104,11 +116,28 @@ stvv::HttpServer::LogSink log_sink() {
     };
 }
 
+// --downloads: LF line ends on Windows too, as start.sh reads them.
+int downloads(const Options& o) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    std::string endpoint = "https://huggingface.co";
+    if (const char* e = std::getenv("HF_ENDPOINT"); e && *e) endpoint = e;
+    while (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
+    const int rc = stvv::downloads(".", endpoint,
+                                   o.model_given ? std::optional(o.kind) : std::nullopt, o.save,
+                                   std::cout);
+    std::cout.flush();
+    return rc;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     Options o;
     if (const int rc = parse(argc, argv, o)) return rc;
+    if (o.save && !(o.downloads && o.model_given)) return usage("--save needs --downloads and --model");
+    if (o.downloads) return downloads(o);
 
     const bool    large = o.kind == stvv::ModelKind::Large15B;
     std::ifstream list_file("models.txt");
