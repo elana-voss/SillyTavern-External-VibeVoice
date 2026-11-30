@@ -8,7 +8,7 @@ made on your own computer, by your NVIDIA graphics card.
 SillyTavern talks to it through the extension
 [SillyTavern-Extension-VibeVoice](https://github.com/elana-voss/SillyTavern-Extension-VibeVoice).
 The extension lists the server's voices in a dropdown and can add new voices
-from a WAV file.
+from an audio file (WAV, MP3 and what your browser can play).
 
 ## What you need
 
@@ -44,8 +44,8 @@ window or press Ctrl+C.
 
 There are two models. One runs at a time.
 
-- **1.5B** (the default): the better voice. Any WAV file with a few seconds
-  of speech can become a voice. Download 3.2 GB; it needs about 4 GB of
+- **1.5B** (the default): the better voice. Any audio file with a few
+  seconds of speech can become a voice. Download 3.2 GB; it needs about 4 GB of
   graphics memory.
 - **0.5B**: faster, but only its two built-in voices (Carter and Emma).
   Adding a voice is not possible. Download 1.7 GB; it needs about 2 GB of
@@ -95,8 +95,10 @@ With the 1.5B model, every `.wav` file in the `voices` folder is a voice,
 named after the file. Four starter voices come with it: two women and two
 men from the VCTK corpus (credits in `voices/CREDITS.txt`).
 
-To add your own voice, use Add voice in the extension, or copy a WAV file
-into the `voices` folder. The server lists it at the next request.
+To add your own voice, use Add voice in the extension, which takes WAV, MP3
+and what your browser can play (it converts the file to WAV before
+sending it), or copy a WAV file into the `voices` folder: there it must be a
+WAV. The server lists it at the next request.
 
 A good voice file is a clear recording of one person speaking. About 10
 seconds is enough; 60 seconds is the most it accepts. A longer clip with
