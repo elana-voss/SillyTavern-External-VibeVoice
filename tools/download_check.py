@@ -27,7 +27,10 @@ requests at about 1 MB/s. Cases, each a fresh folder:
           revision; with the 1.5B's size changed it calls the present model
           the wrong size;
   crlf    models.txt saved with Windows line ends and an empty row: read as
-          without them, both models present, nothing fetched, no complaint.
+          without them, both models present, nothing fetched, no complaint;
+  unsaved (start.sh only; skipped by name for start.ps1, where Set-Content
+          stops) settings.txt cannot be written at the first start (it is a
+          folder): "settings.txt: model= is not 1.5B or 0.5B", exit code 1.
 --mode runs only that case.
 The table goes to download_check.txt in the system temp folder; at most a
 few summary lines are printed. Exit code 0 when every case passed.
@@ -45,7 +48,8 @@ import threading
 import time
 
 RATE = 1024 * 1024  # bytes per second
-MODES = ("resume", "429", "401", "symlink", "lowercase", "list", "crlf")
+MODES = ("resume", "429", "401", "symlink", "lowercase", "list", "crlf", "unsaved")
+SH_ONLY = ("unsaved",)
 
 
 INST = LIST_TEXT = CRLF_TEXT = TOKENIZER = MODEL = TOKENIZER_URL = None  # set by learn()
@@ -196,6 +200,16 @@ def check(models, large, script, fake, port, mode):
     fake.requests.clear()
     if mode == "list":
         return check_list(models, large, script, fake, port)
+    if mode == "unsaved":
+        d = folder_for(large, script)
+        try:
+            os.remove(os.path.join(d, "settings.txt"))
+            os.makedirs(os.path.join(d, "settings.txt"))  # the first start's write fails
+            rc, out = run_script(script, d, f"http://127.0.0.1:{port}")
+            ok = rc == 1 and "settings.txt: model= is not 1.5B or 0.5B" in out and not fake.requests
+            return ok, f"rc={rc} requests={len(fake.requests)} told: {out.strip().splitlines()[-1:]}"
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
     if mode in ("symlink", "lowercase", "crlf"):
         link = os.symlink if mode == "symlink" else os.link
         listed = CRLF_TEXT if mode == "crlf" else LIST_TEXT
@@ -252,6 +266,10 @@ def main():
     threading.Thread(target=fake.serve_forever, daemon=True).start()
     lines, failed = [], 0
     modes = (a.mode,) if a.mode else MODES
+    if a.script != "start.sh":
+        for mode in (m for m in modes if m in SH_ONLY):
+            print(f"{a.script} {mode}: skipped (start.sh only)")
+        modes = tuple(m for m in modes if m not in SH_ONLY)
     for mode in modes:
         ok, detail = check(a.models, a.large, a.script, fake, port, mode)
         failed += not ok
