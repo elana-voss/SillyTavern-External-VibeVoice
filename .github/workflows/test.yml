@@ -1,9 +1,11 @@
-# The server's tests at every push and pull request: stvv-tests (the HTTP
-# API, the voice folder, the WAV header and the models list, against a fake
-# engine, no model) and layers (tests/layers.cmake), both by ctest. No CUDA:
-# only stvv-tests is built, which links no vibevoice.cpp code; configuring
-# still fetches vibevoice.cpp, cpp-httplib, nlohmann/json and doctest at
-# their pinned commits. Ubuntu only: the tests touch nothing Windows-only.
+# The server's tests at every push and pull request, on Ubuntu and on
+# Windows (windows-2022, the release's image; Visual Studio's generator): the
+# preset "test" (CMakePresets.json) builds stvv-tests (the HTTP API, the voice
+# folder, the WAV header, the models list and the console's code page,
+# against a fake engine, no model) with our warnings as errors, and ctest
+# runs it and layers (tests/layers.cmake). No CUDA: stvv-tests links no
+# vibevoice.cpp code; configuring still fetches vibevoice.cpp, cpp-httplib,
+# nlohmann/json and doctest at their pinned commits.
 name: test
 
 on:
@@ -15,10 +17,14 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cmake -B build -DSTVV_BUILD_TESTS=ON
-      - run: cmake --build build --target stvv-tests -j 4
-      - run: ctest --test-dir build --output-on-failure
+      - run: cmake --preset test
+      - run: cmake --build --preset test
+      - run: ctest --preset test

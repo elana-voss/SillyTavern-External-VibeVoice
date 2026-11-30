@@ -11,7 +11,7 @@
 // are relative to it: models.txt names the tokenizer and the model files
 // (model_files.hpp), models/ holds them (and the 0.5B's voice-*.gguf),
 // voices/ the 1.5B's WAV voices. Paths reach vibevoice.cpp's ANSI fopen:
-// keep them ASCII.
+// keep them ASCII. The console's platform calls are in console.hpp.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,14 +21,7 @@
 #include <sstream>
 #include <string>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <fcntl.h>
-#include <io.h>
-#include <windows.h>
-#endif
-
+#include "console.hpp"
 #include "downloads.hpp"
 #include "model_files.hpp"
 #include "server.hpp"
@@ -105,11 +98,10 @@ bool need_file(const std::string& path) {
     return false;
 }
 
-// --log: a line each to stdout, flushed; the console shows UTF-8 as sent.
+// --log: a line each to stdout, flushed; the console shows UTF-8 as sent,
+// its own code page set back at exit.
 stvv::HttpServer::LogSink log_sink() {
-#ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);
-#endif
+    stvv::console_utf8_output();
     return [](const std::string& line) {
         std::fprintf(stdout, "%s\n", line.c_str());
         std::fflush(stdout);
@@ -118,9 +110,7 @@ stvv::HttpServer::LogSink log_sink() {
 
 // --downloads: LF line ends on Windows too, as start.sh reads them.
 int downloads(const Options& o) {
-#ifdef _WIN32
-    _setmode(_fileno(stdout), _O_BINARY);
-#endif
+    stvv::stdout_lf_line_ends();
     std::string endpoint = "https://huggingface.co";
     if (const char* e = std::getenv("HF_ENDPOINT"); e && *e) endpoint = e;
     const int rc = stvv::downloads(".", endpoint,

@@ -28,17 +28,30 @@ set(CMAKE_BUILD_RPATH "$ORIGIN")
 set(CMAKE_INSTALL_RPATH "$ORIGIN")
 
 option(STVV_BUILD_TESTS "Build the tests (a fake engine, no model)" OFF)
+option(STVV_WARNINGS_AS_ERRORS "Our targets' warnings fail the build (the test preset)" OFF)
+
+# Warnings on for our own targets only; the fetched projects build with
+# their own flags, and SYSTEM keeps their headers' warnings out of ours.
+function(stvv_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra)
+    endif()
+    set_target_properties(${target} PROPERTIES COMPILE_WARNING_AS_ERROR ${STVV_WARNINGS_AS_ERRORS})
+endfunction()
 
 include(FetchContent)
 # EXCLUDE_FROM_ALL: the fetched projects build only what the server links
 # and install nothing (no headers, import libraries or package files).
+# SYSTEM: their headers raise no warnings in our targets.
 
 set(VIBEVOICE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(vibevoice
     GIT_REPOSITORY https://github.com/elana-voss/vibevoice.cpp.git
-    GIT_TAG        1965f29c7419a24947a442d2d9a1aa085347cb04
+    GIT_TAG        3f06600ac7e37f94cee99debaa809c6d6b01c4ce
     GIT_SUBMODULES third_party/ggml
-    EXCLUDE_FROM_ALL)
+    SYSTEM EXCLUDE_FROM_ALL)
 
 set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
 set(HTTPLIB_USE_ZLIB_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
@@ -47,14 +60,14 @@ set(HTTPLIB_USE_ZSTD_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(httplib
     GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
     GIT_TAG        7800c3dc5b33285cbb18baa5998de4ff7ef63515  # v0.67.0
-    EXCLUDE_FROM_ALL)
+    SYSTEM EXCLUDE_FROM_ALL)
 
 # server.cpp's JSON. Declared before vibevoice.cpp, whose own declaration of
 # the same archive then yields to this one.
 FetchContent_Declare(nlohmann_json
     URL      https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
     URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
-    EXCLUDE_FROM_ALL)
+    SYSTEM EXCLUDE_FROM_ALL)
 
 FetchContent_MakeAvailable(nlohmann_json vibevoice httplib)
 
@@ -62,29 +75,32 @@ FetchContent_MakeAvailable(nlohmann_json vibevoice httplib)
 # link it with a fake engine. cpp-httplib and nlohmann/json stay private to
 # it: server.cpp alone names them.
 add_library(stvv_core STATIC src/server.cpp src/voices.cpp src/wav_header.cpp
-            src/model_files.cpp src/settings.cpp src/downloads.cpp)
+            src/model_files.cpp src/settings.cpp src/downloads.cpp src/console.cpp)
 target_include_directories(stvv_core PUBLIC src)
 target_link_libraries(stvv_core PRIVATE httplib::httplib nlohmann_json::nlohmann_json)
 
 add_executable(st-vibevoice-server src/main.cpp src/vibevoice_engine.cpp)
 target_link_libraries(st-vibevoice-server PRIVATE stvv_core vibevoice)
+stvv_warnings(stvv_core)
+stvv_warnings(st-vibevoice-server)
 
 if(STVV_BUILD_TESTS)
     FetchContent_Declare(doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
         GIT_TAG        2d0a9359a60c51affe2a9bebb1be1dca47868151  # v2.5.3
-        EXCLUDE_FROM_ALL)
+        SYSTEM EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(doctest)
     enable_testing()
     add_executable(stvv-tests tests/test_main.cpp tests/test_voices.cpp tests/test_server.cpp
                    tests/test_wav_header.cpp tests/test_model_files.cpp
-                   tests/test_downloads.cpp)
+                   tests/test_downloads.cpp tests/test_console.cpp)
     # test_model_files reads the shipped list itself.
     target_compile_definitions(stvv-tests PRIVATE
                                STVV_MODELS_LIST="${CMAKE_SOURCE_DIR}/scripts/models.txt")
     # The server's tests talk HTTP and JSON to it.
     target_link_libraries(stvv-tests PRIVATE stvv_core doctest::doctest httplib::httplib
                           nlohmann_json::nlohmann_json)
+    stvv_warnings(stvv-tests)
     add_test(NAME stvv-tests COMMAND stvv-tests)
     add_test(NAME layers COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR}/src
              -P ${CMAKE_SOURCE_DIR}/tests/layers.cmake)

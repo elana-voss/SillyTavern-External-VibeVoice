@@ -1,7 +1,8 @@
 # layers.cmake - the test "layers": each library is named only in the file
 # that wraps it. cpp-httplib and nlohmann/json only in server.cpp;
 # vibevoice.cpp's headers (vibevoice.h, vibevoice_capi.h) only in
-# vibevoice_engine.*. Fails naming each file and line that breaks a rule.
+# vibevoice_engine.*; <windows.h> only in console.cpp. Fails naming each
+# file and line that breaks a rule.
 #
 #   cmake -DSRC=<repo>/src -P tests/layers.cmake
 #
@@ -35,6 +36,7 @@ only(cpp-httplib "#include[ \t]*[<\"]httplib|httplib::" server.cpp)
 only(nlohmann/json "#include[ \t]*[<\"]nlohmann/|nlohmann::" server.cpp)
 only(vibevoice.cpp "#include[ \t]*[<\"]vibevoice(_capi)?\\.h[\">]"
      vibevoice_engine.cpp vibevoice_engine.hpp)
+only(windows.h "#include[ \t]*[<\"][Ww]indows\\.h[\">]" console.cpp)
 
 if(breaches GREATER 0)
     message(FATAL_ERROR "layers: ${breaches} line(s) break the layer rule")
