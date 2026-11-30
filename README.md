@@ -1,115 +1,62 @@
 # SillyTavern-External-VibeVoice
 
-A voice server for [SillyTavern](https://github.com/SillyTavern/SillyTavern).
-It reads chat messages aloud with Microsoft's VibeVoice model, through
-[vibevoice.cpp](https://github.com/elana-voss/vibevoice.cpp). The speech is
-made on your own computer, by your NVIDIA graphics card.
+Local text-to-speech server for SillyTavern, running Microsoft VibeVoice on
+an NVIDIA GPU. SillyTavern connects to it through
+[SillyTavern-Extension-VibeVoice](https://github.com/elana-voss/SillyTavern-Extension-VibeVoice);
+its README describes the complete setup, [extension included](https://github.com/elana-voss/SillyTavern-Extension-VibeVoice#setup).
 
-SillyTavern talks to it through the extension
-[SillyTavern-Extension-VibeVoice](https://github.com/elana-voss/SillyTavern-Extension-VibeVoice).
-The extension lists the server's voices in a dropdown and can add new voices
-from an audio file (WAV, MP3 and what your browser can play).
+## Requirements
 
-## What you need
+- NVIDIA GPU with a current driver and 4 GB VRAM (2 GB for the 0.5B model)
+- CPU with AVX2
+- Windows, or Linux with glibc 2.35 or later (Ubuntu 22.04, Debian 12) and
+  `curl`
+- 5 GB of free disk space
 
-- An NVIDIA graphics card with its driver installed.
-- A processor with AVX2.
-- Windows, or Linux with glibc 2.35 or later (Ubuntu 22.04, Debian 12 or
-  later).
-- About 1 GB of disk space for the program, plus 1.7 or 3.2 GB for the
-  model.
+## Installation
 
-## Install and start
+1. Download the Windows or Linux zip from the
+   [latest release](https://github.com/elana-voss/SillyTavern-External-VibeVoice/releases/latest).
+2. Extract it. The folder's path must not contain accented or non-Latin
+   characters.
+3. Run `start.bat` in the extracted folder (Linux: `./start.sh`).
+4. At the first start, choose a model (see [Models](#models)). It is
+   downloaded once, into `models/`.
 
-1. Download the zip for your system (Windows or Linux) from this repo's
-   Releases page. It is about 0.7 GB on Windows and 0.8 GB on Linux.
+The server is ready when it prints its address, `http://127.0.0.1:8095`.
+It runs until you close its window or press Ctrl+C. Next:
+[install the extension in SillyTavern](https://github.com/elana-voss/SillyTavern-Extension-VibeVoice#2-install-the-extension).
 
-2. Unpack it into a folder of your choice. The folder's path should hold
-   only plain English letters, digits, spaces and common signs: no umlauts
-   or accents.
+## Models
 
-3. Start it: double-click `start.bat` on Windows, or run `./start.sh` on
-   Linux.
+| Model | VRAM | Download | Voices |
+|---|---|---|---|
+| 1.5B (default) | 4 GB | 3.2 GB | 16 included; you can add your own |
+| 0.5B (faster) | 2 GB | 1.7 GB | Carter and Emma only |
 
-4. The first start asks which model to use. Type 1 or 2 and press Enter
-   (see [Choosing a model](#choosing-a-model) below).
+The choice is saved. To switch, press the other model's number during the
+5 seconds the server waits at each start.
 
-5. The script downloads the model into the `models` folder. A bar shows
-   how far it is and how long it will take. Then the server starts.
+## Network access
 
-The server runs as long as its window stays open. To stop it, close the
-window or press Ctrl+C.
-
-## Choosing a model
-
-There are two models. One runs at a time.
-
-- **1.5B** (the default): the better voice. Any audio file with a few
-  seconds of speech can become a voice. Download 3.2 GB; it needs about 4 GB of
-  graphics memory.
-- **0.5B**: faster, but only its two built-in voices (Carter and Emma).
-  Adding a voice is not possible. Download 1.7 GB; it needs about 2 GB of
-  graphics memory.
-
-Your choice is remembered. At every later start, the script tells you which
-model it is loading and waits 5 seconds:
-
-```
-Loading 1.5B. Press 2 within 5 seconds to use 0.5B instead (1.7 GB download).
-```
-
-Press the number shown to switch to the other model. Any other key, or no
-key at all, keeps the current one. The script remembers the new choice for
-the next start. If the other model is not downloaded yet, the message says
-how large the download is, and the script downloads it before starting.
-
-## Connect SillyTavern
-
-1. In SillyTavern, open Extensions (the cubes icon) and choose Install
-   extension.
-2. Enter `https://github.com/elana-voss/SillyTavern-Extension-VibeVoice` and
-   click Install.
-3. Open TTS in Extensions, choose **VibeVoice** under Select TTS Provider and
-   tick Enabled.
-
-The Server address is `http://127.0.0.1:8095`. That is the right address
-when SillyTavern runs in a browser on the same computer as the server.
-
-## Using it from a phone or another device
-
-On another device in your home network, enter this computer's network
-address instead, for example `http://192.168.1.20:8095`.
-
-The firewall must let port 8095 through:
-
-- Windows: when Windows asks at the server's first start, allow it for
-  private networks.
-- Linux with a firewall: open the port, for example
-  `sudo ufw allow 8095/tcp`.
-
-The server has no password. Any device that can reach the port can use it.
+To use the server from another device, set the extension's **Server
+address** to this computer's network address, for example
+`http://192.168.1.20:8095`, and allow port 8095 through the firewall
+(Windows: allow private networks when asked at the first start; Linux with
+ufw: `sudo ufw allow 8095/tcp`). The server has no password: any device
+that can reach the port can use it.
 
 ## Voices
 
-With the 1.5B model, every `.wav` file in the `voices` folder is a voice,
-named after the file. Sixteen starter voices come with it: eight women and
-eight men from the [CSTR VCTK Corpus](https://doi.org/10.7488/ds/2645)
-(CC BY 4.0, credits in `voices/CREDITS.txt`), each named with its speaker
-id and accent, such as `VCTK-p341-woman-American` or
-`VCTK-p284-man-Scottish`. The corpus holds 110 English speakers with
-various accents: for more voices, download recordings of other speakers
-from there and add them as below (`tools/make_voices.py` makes the starter
-voices from the corpus's FLAC files).
+With the 1.5B model, each `.wav` file in `voices/` is a voice, named after
+the file. The 16 included voices are from the
+[CSTR VCTK Corpus](https://doi.org/10.7488/ds/2645) (CC BY 4.0, credits in
+`voices/CREDITS.txt`); `tools/make_voices.py` builds them from the corpus.
 
-To add your own voice, use Add voice in the extension, which takes WAV, MP3
-and what your browser can play (it converts the file to WAV before
-sending it), or copy a WAV file into the `voices` folder: there it must be a
-WAV. The server lists it at the next request.
-
-A good voice file is a clear recording of one person speaking. About 10
-seconds is enough; 60 seconds is the most it accepts. A longer clip with
-varied speech may help. The name may hold only plain English letters,
-digits, spaces, `-` and `_`.
+Add a voice through the extension (WAV, MP3 and other formats), or copy a
+WAV file into `voices/`. Use a clear recording of one person speaking: 10
+seconds is enough, 60 is the limit. Names may contain letters, digits,
+spaces, `-` and `_`.
 
 ## If the download stops
 
