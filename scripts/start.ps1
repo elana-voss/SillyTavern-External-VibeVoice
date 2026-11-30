@@ -7,52 +7,41 @@
 # HF_TOKEN, when set, is sent as "Authorization: Bearer"; HF_ENDPOINT
 # replaces https://huggingface.co (a mirror). Then it starts the server with
 # that model and the other arguments (--port N); -DownloadOnly stops after
-# the downloads (exit code 0 when all is there). The only reader of
-# settings.txt on Windows. Paths are taken literally (a folder may hold [ ]).
+# the downloads (exit code 0 when all is there). models.txt and settings.txt
+# are read and settings.txt rewritten by the server's --downloads mode; this
+# script writes settings.txt only at the first start. Paths are taken
+# literally (a folder may hold [ ]).
 param([switch]$DownloadOnly, [Parameter(ValueFromRemainingArguments = $true)][string[]]$ServerArgs)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location -LiteralPath $root
 
-$endpoint = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT.TrimEnd('/') } else { 'https://huggingface.co' }
+$server = Join-Path $root 'bin\st-vibevoice-server.exe'
+
+# The server's --downloads lines (its head says which): models.txt and
+# settings.txt are read there; on a fault its one line and exit.
+function Get-Lines([string[]]$more) {
+    $out = @(& $server --downloads @more)
+    if ($LASTEXITCODE -ne 0) { $out | ForEach-Object { Write-Host $_ }; exit 1 }
+    return , @($out | ForEach-Object { , @($_ -split ' ') })
+}
 
 # ---------- the model ----------
 $settings = Join-Path $root 'settings.txt'
 $asked = $false
 if (-not (Test-Path -LiteralPath $settings)) {
+    $gb = @{}
+    foreach ($f in (Get-Lines @())) { if ($f[0] -eq 'size') { $gb[$f[1]] = $f[2] } }
     Write-Host 'Which VibeVoice model?'
-    Write-Host '  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 4 GB of graphics memory)'
-    Write-Host '  2) 0.5B: faster, two built-in voices only (1.7 GB download, about 2 GB of graphics memory)'
+    Write-Host "  1) 1.5B: better voice, takes any WAV as a voice ($($gb['1.5B']) GB download, about 4 GB of graphics memory)"
+    Write-Host "  2) 0.5B: faster, two built-in voices only ($($gb['0.5B']) GB download, about 2 GB of graphics memory)"
     $answer = Read-Host 'Choose 1 or 2 [1]'
     $choice = if ($answer.Trim() -eq '2') { '0.5B' } else { '1.5B' }
     Set-Content -LiteralPath $settings -Value "model=$choice" -Encoding ASCII
     Write-Host 'Saved in settings.txt. To change it later, press its number while the server starts.'
     $asked = $true
 }
-$line = Get-Content -LiteralPath $settings | Where-Object { $_ -match '^\s*model\s*=' } | Select-Object -First 1
-$model = if ($line) { ($line -split '=', 2)[1].Trim() } else { '' }
-if ($model -ne '1.5B' -and $model -ne '0.5B') {
-    Write-Host "settings.txt: model=$model is not 1.5B or 0.5B"
-    exit 1
-}
-$model = if ($model -eq '1.5B') { '1.5B' } else { '0.5B' }  # -eq ignores case: written as 1.5B or 0.5B
-
-# ---------- what each model needs: model, url, file, size in bytes, from models.txt ----------
-$list = Join-Path $root 'models.txt'
-if (-not (Test-Path -LiteralPath $list)) {
-    Write-Host 'models.txt is missing: unpack the zip again.'
-    exit 1
-}
-$rows = @()
-foreach ($row in Get-Content -LiteralPath $list) {
-    $f = @($row.Trim() -split '\s+')  # need role repo rev path bytes; an empty row gives @('')
-    if (-not $f[0] -or $f[0].StartsWith('#')) { continue }
-    if ($f.Count -lt 6 -or $f[5] -notmatch '^\d+$') {
-        Write-Host "models.txt: no size in bytes in: $row"
-        exit 1
-    }
-    $rows += , @($f[0], "$endpoint/$($f[2])/resolve/$($f[3])/$($f[4])", ($f[4] -split '/')[-1], [long]$f[5])  # the comma keeps it nested
-}
+$lines = Get-Lines @()
 
 function Get-Have([string]$path) {
     # opened, a symbolic link counts by its target (Get-Item's Length is 0 for a link)
@@ -63,49 +52,29 @@ function Get-Have([string]$path) {
     return $have
 }
 
-# Sets the first model= line of settings.txt to $to (in the forms read above:
-# a BOM, spaces, tab, any case), keeping the other lines; written in ASCII.
-function Set-Model([string]$path, [string]$to) {
-    $done = $false
-    $text = foreach ($l in @(Get-Content -LiteralPath $path)) {
-        if (-not $done -and $l -match '^\s*model\s*=') { "model=$to"; $done = $true } else { $l }
-    }
-    Set-Content -LiteralPath $path -Value $text -Encoding ASCII
-}
-
 # ---------- the other model: its number within 5 seconds switches ----------
 # Only in a console of its own: start.bat run by a check or with redirected
 # input never waits (KeyAvailable throws there).
 if (-not $asked -and -not $DownloadOnly -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
-    $other = if ($model -eq '1.5B') { '0.5B' } else { '1.5B' }
-    $key = if ($other -eq '1.5B') { '1' } else { '2' }  # as in the first-start question
-    $missing = 0  # what the download will fetch: absent files less their .part (a wrong-size file is Get-Download's error)
-    foreach ($r in $rows) {
-        $dest = Join-Path $root "models\$($r[2])"
-        if ($r[0] -ne $other -or (Test-Path -LiteralPath $dest)) { continue }
-        $part = [Math]::Max([long]0, (Get-Have "$dest.part"))
-        if ($part -gt $r[3]) { $part = 0 }  # Get-Download starts it again
-        $missing += $r[3] - $part
-    }
-    $size = if ($missing -gt 0) { ' ({0} GB download)' -f ($missing / 1e9).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) } else { '' }
+    $model = ($lines | Where-Object { $_[0] -eq 'model' })[1]
+    $o = $lines | Where-Object { $_[0] -eq 'other' }
+    $other = $o[1]; $key = $o[2]
+    $size = if ($o.Count -gt 3) { " ($($o[3]) GB download)" } else { '' }
     while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }  # keys pressed before the question
     Write-Host "Loading $model. Press $key within 5 seconds to use $other instead$size."
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 5) {
         if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 50; continue }
         if ([string][Console]::ReadKey($true).KeyChar -eq $key) {  # any other key is ignored
-            $model = $other
-            try { Set-Model $settings $other; Write-Host "Saved in settings.txt: $model from now on." }
-            catch { Write-Host "Could not save settings.txt (read-only?): $model only this time." }
+            $lines = Get-Lines @('--model', $other, '--save')
+            if (($lines | Where-Object { $_[0] -eq 'saved' })[1] -eq 'yes') { Write-Host "Saved in settings.txt: $other from now on." }
+            else { Write-Host "Could not save settings.txt (read-only?): $other only this time." }
             break
         }
     }
 }
-
-$files = @()
-foreach ($r in $rows) {
-    if ($r[0] -eq 'all' -or $r[0] -eq $model) { $files += , @($r[1], $r[2], $r[3]) }  # -eq ignores case, as the check of model= above
-}
+$model = ($lines | Where-Object { $_[0] -eq 'model' })[1]
+$files = @($lines | Where-Object { $_[0] -eq 'file' } | ForEach-Object { , @($_[1], $_[2], [long]$_[3]) })
 
 function Format-Size([double]$b) {
     if ($b -ge 1GB) { return '{0:N2} GB' -f ($b / 1GB) }
@@ -194,5 +163,5 @@ foreach ($f in $files) {
     if (-not (Get-Download $f[0] $f[1] $f[2])) { exit 1 }
 }
 if ($DownloadOnly) { exit 0 }
-& (Join-Path $root 'bin\st-vibevoice-server.exe') --model $model @ServerArgs
+& $server --model $model @ServerArgs
 exit $LASTEXITCODE

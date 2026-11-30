@@ -199,14 +199,16 @@ cmake --install build --config Release --prefix <folder>
 ```
 
 `<folder>` then holds the scripts, `models.txt` (the files each model
-needs: repository, revision, size; the start scripts download by it, the
-server takes the model's and tokenizer's names from it), `bin/` with the
-server and its libraries, `voices/` and `licenses/`.
+needs: repository, revision, size; only the server reads it, the start
+scripts download by its `--downloads` lines), `bin/` with the server and
+its libraries, `voices/` and `licenses/`. `st-vibevoice-server --downloads
+[--model 1.5B|0.5B] [--save]` prints the sizes, the saved model, the other
+model's key and missing GB, and each file's URL, name and bytes.
 
 `-DSTVV_BUILD_TESTS=ON` builds `stvv-tests` (no model needed);
 `ctest --test-dir build` runs it and the layers check, as GitHub does at
-every push. `python tools/download_check.py --models DIR --large FILE
-[--script start.sh|start.ps1]` checks a start script's download (start.sh
+every push. `python tools/download_check.py --install <folder> --models DIR
+--large FILE [--script start.sh|start.ps1]` checks a start script's download (start.sh
 when not named) against a local fake of Hugging Face: resume, 429, 401,
 symlink, lowercase, list, crlf.
 

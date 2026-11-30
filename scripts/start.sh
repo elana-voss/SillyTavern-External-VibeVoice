@@ -3,75 +3,50 @@
 # time it asks for the model (saved in settings.txt); at a later start it
 # names the model and for 5 seconds the other model's number (1 or 2)
 # switches to it and saves that (no wait when input or output is not a
-# terminal). Then it downloads what that model needs (models.txt lists it) into models/ with curl: each file to <file>.part, resumed where
-# it stopped (-C -), renamed when complete, with a bar showing percent and
+# terminal). Then it downloads what that model needs (models.txt lists it;
+# the server's --downloads mode reads it and settings.txt and rewrites
+# settings.txt) into models/ with curl: each file to <file>.part, resumed
+# where it stopped (-C -), renamed when complete, with a bar showing percent and
 # time left. HF_TOKEN, when set, is sent as "Authorization: Bearer";
 # HF_ENDPOINT replaces https://huggingface.co (a mirror). Then the server
 # runs until Ctrl+C. Options after start.sh go to the server (--port N).
 set -u
 cd "$(dirname "$0")" || exit 1
 
-endpoint="${HF_ENDPOINT:-https://huggingface.co}"
-endpoint="${endpoint%/}"
+# The server's --downloads lines (its head says which) into $lines:
+# models.txt and settings.txt are read there; on a fault its one line and exit.
+get_lines() {
+    lines=$(./bin/st-vibevoice-server --downloads "$@") || { [ -n "$lines" ] && echo "$lines"; exit 1; }
+}
+field() {  # the fields after the first word of the line starting with $1
+    local l
+    while read -r l; do case "$l" in "$1 "*) echo "${l#"$1 "}"; return ;; esac; done <<< "$lines"
+}
+
+size_of() { stat -L -c %s "$1" 2>/dev/null || echo 0; }  # -L: a model linked into models/ counts by its target
 
 # ---------- the model ----------
 asked=0
 if [ ! -f settings.txt ]; then
+    get_lines
+    gb15=$(field "size 1.5B") gb05=$(field "size 0.5B")
     echo "Which VibeVoice model?"
-    echo "  1) 1.5B: better voice, takes any WAV as a voice (3.2 GB download, about 4 GB of graphics memory)"
-    echo "  2) 0.5B: faster, two built-in voices only (1.7 GB download, about 2 GB of graphics memory)"
+    echo "  1) 1.5B: better voice, takes any WAV as a voice ($gb15 GB download, about 4 GB of graphics memory)"
+    echo "  2) 0.5B: faster, two built-in voices only ($gb05 GB download, about 2 GB of graphics memory)"
     read -r -p "Choose 1 or 2 [1]: " answer
     if [ "${answer// /}" = "2" ]; then choice=0.5B; else choice=1.5B; fi
     echo "model=$choice" > settings.txt
     echo "Saved in settings.txt. To change it later, press its number while the server starts."
     asked=1
 fi
-# The key and the value in any case, a UTF-8 BOM dropped, as start.ps1 reads
-# it on Windows.
-model=$(sed -n '1s/^\xEF\xBB\xBF//; s/^[[:space:]]*model[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/Ip' settings.txt | head -n 1)
-model=${model^^}
-if [ "$model" != "1.5B" ] && [ "$model" != "0.5B" ]; then
-    echo "settings.txt: model=$model is not 1.5B or 0.5B"
-    exit 1
-fi
-
-# ---------- what each model needs: model url file size-in-bytes, from models.txt ----------
-[ -f models.txt ] || { echo "models.txt is missing: unpack the zip again."; exit 1; }
-rows=()
-while read -r need _role repo rev path bytes _ || [ -n "${need:-}" ]; do
-    need=${need%$'\r'}; bytes=${bytes%$'\r'}  # a list saved with Windows line ends
-    case "$need" in '' | '#'*) continue ;; esac
-    case "$bytes" in '' | *[!0-9]*) echo "models.txt: no size in bytes in: $need $_role $repo $rev $path"; exit 1 ;; esac
-    rows+=("$need $endpoint/$repo/resolve/$rev/$path ${path##*/} $bytes")
-done < models.txt
-
-size_of() { stat -L -c %s "$1" 2>/dev/null || echo 0; }  # -L: a model linked into models/ counts by its target
-
-# Sets the first model= line of settings.txt to $1 (in the forms read above:
-# a BOM, spaces, tab, any case), keeping the other lines and their line ends.
-set_model() {
-    # the BOM passed as a string: mawk, Debian's awk, may not read \x in a regex
-    awk -v to="$1" -v bom="$(printf '\357\273\277')" 'NR == 1 { sub("^" bom, "") }
-        !done && tolower($0) ~ /^[[:space:]]*model[[:space:]]*=/ {
-            print "model=" to (/\r$/ ? "\r" : ""); done = 1; next }
-        { print }' settings.txt > settings.txt.new && mv -f settings.txt.new settings.txt && return 0
-    rm -f settings.txt.new
-    return 1
-}
+get_lines
 
 # ---------- the other model: its number within 5 seconds switches ----------
 if [ "$asked" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
-    if [ "$model" = 1.5B ]; then other=0.5B key=2; else other=1.5B key=1; fi  # as in the first-start question
-    missing=0  # what the download will fetch: absent files less their .part (a wrong-size file is download()'s error)
-    for r in "${rows[@]}"; do
-        read -r need _url name bytes <<< "$r"
-        [ "$need" = "$other" ] && [ ! -e "models/$name" ] || continue
-        part=$(size_of "models/$name.part")
-        [ "$part" -gt "$bytes" ] && part=0  # download() starts it again
-        missing=$((missing + bytes - part))
-    done
+    model=$(field model)
+    read -r other key gb <<< "$(field other)"
     size=""
-    [ "$missing" -gt 0 ] && size=$(LC_ALL=C awk -v b="$missing" 'BEGIN { printf " (%.1f GB download)", b / 1e9 }')
+    [ -n "$gb" ] && size=" ($gb GB download)"
     while read -r -s -n 1 -t 0.01 _; do :; done  # keys pressed before the question
     echo "Loading $model. Press $key within 5 seconds to use $other instead$size."
     end=$((SECONDS + 5))
@@ -81,19 +56,19 @@ if [ "$asked" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
         [ "$rc" -gt 128 ] && continue  # timed out
         [ "$rc" -ne 0 ] && break  # input closed
         if [ "$k" = "$key" ]; then  # any other key is ignored
-            model=$other
-            if set_model "$other"; then echo "Saved in settings.txt: $model from now on."
-            else echo "Could not save settings.txt (read-only?): $model only this time."; fi
+            get_lines --model "$other" --save
+            if [ "$(field saved)" = yes ]; then echo "Saved in settings.txt: $other from now on."
+            else echo "Could not save settings.txt (read-only?): $other only this time."; fi
             break
         fi
     done
 fi
 
+model=$(field model)
 files=()
-for r in "${rows[@]}"; do
-    read -r need url name bytes <<< "$r"
-    if [ "$need" = all ] || [ "$need" = "$model" ]; then files+=("$url $name $bytes"); fi
-done
+while read -r word rest; do
+    [ "$word" = file ] && files+=("$rest")
+done <<< "$lines"
 
 human() {  # bytes -> "1.23 GB" or "45.6 MB"
     awk -v b="$1" 'BEGIN { if (b >= 1073741824) printf "%.2f GB", b / 1073741824;

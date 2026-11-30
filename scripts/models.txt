@@ -1,6 +1,7 @@
-# models.txt - the files each VibeVoice model needs, the one list read by
-# start.ps1, start.sh, the server (which file is the model and the tokenizer)
-# and tools/download_check.py. One file per line, fields split by spaces:
+# models.txt - the files each VibeVoice model needs, read only by the server
+# (which file is the model and the tokenizer); start.ps1, start.sh and
+# tools/download_check.py get it from its --downloads lines. One file per
+# line, fields split by spaces:
 #   for   which model needs it: all, 1.5B or 0.5B
 #   role  tokenizer, model or voice
 #   repo  the Hugging Face repository

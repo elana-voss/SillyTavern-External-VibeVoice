@@ -1,14 +1,17 @@
 """download_check.py - checks a start script's download against a fake
 Hugging Face on 127.0.0.1, without fetching anything from the internet.
 
-    python tools/download_check.py --models DIR --large FILE
+    python tools/download_check.py --install INST --models DIR --large FILE
                                    [--script start.sh|start.ps1] [--mode MODE]
 
+INST is an install (cmake --install ... --prefix INST: the scripts,
+models.txt, bin/ with the server, whose --downloads mode the scripts call).
 DIR holds tokenizer.gguf, FILE is vibevoice-1.5b-q8_0.gguf (the real files:
-the scripts check their sizes; both names are read from scripts/models.txt,
-copied beside the script). In a temp folder beside FILE with model=1.5B,
-the model is hard-linked into models/ (so it counts as present) and the
-tokenizer is fetched through HF_ENDPOINT from the fake, which serves Range
+the scripts check their sizes; their URLs and names come from the server's
+--downloads lines for 1.5B: FILE's name is the model, the other the
+tokenizer). In a temp folder beside FILE (on INST's drive: bin/ is
+hard-linked into it) with model=1.5B, the model is hard-linked into models/
+(so it counts as present) and the tokenizer is fetched through HF_ENDPOINT from the fake, which serves Range
 requests at about 1 MB/s. Cases, each a fresh folder:
   resume  the first answer breaks off at 40 %; the second run must send
           "Range: bytes=<.part size>-" and end with the tokenizer complete,
@@ -41,29 +44,28 @@ import tempfile
 import threading
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LIST = os.path.join(ROOT, "scripts", "models.txt")
 RATE = 1024 * 1024  # bytes per second
 MODES = ("resume", "429", "401", "symlink", "lowercase", "list", "crlf")
 
 
-def read_list(text):
-    """models.txt's rows: lists of need, role, repo, rev, path, bytes."""
-    return [ln.split() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+INST = LIST_TEXT = CRLF_TEXT = TOKENIZER = MODEL = TOKENIZER_URL = None  # set by learn()
 
 
-def row_of(rows, need, role):
-    return next(r for r in rows if r[0] == need and r[1] == role)
-
-
-with open(LIST) as _f:
-    LIST_TEXT = _f.read()
-TOKENIZER_ROW = row_of(read_list(LIST_TEXT), "all", "tokenizer")
-MODEL_ROW = row_of(read_list(LIST_TEXT), "1.5B", "model")
-# the same list saved with Windows line ends, an empty row after its first line
-CRLF_TEXT = LIST_TEXT.replace("\n", "\r\n").replace("\r\n", "\r\n\r\n", 1)
-TOKENIZER = TOKENIZER_ROW[4].split("/")[-1]
-MODEL = MODEL_ROW[4].split("/")[-1]
+def learn(inst, large):
+    """INST, models.txt's text (and with Windows line ends and an empty row
+    after its first line), and from the server's --downloads lines for 1.5B
+    the model's name (FILE's), the tokenizer's name and URL."""
+    global INST, LIST_TEXT, CRLF_TEXT, TOKENIZER, MODEL, TOKENIZER_URL
+    INST = os.path.abspath(inst)
+    with open(os.path.join(INST, "models.txt"), newline="") as f:
+        LIST_TEXT = f.read()
+    CRLF_TEXT = LIST_TEXT.replace("\n", "\r\n").replace("\r\n", "\r\n\r\n", 1)
+    server = os.path.join(INST, "bin", "st-vibevoice-server")
+    out = subprocess.run([server, "--downloads", "--model", "1.5B"], cwd=INST, check=True,
+                         capture_output=True, text=True, timeout=60).stdout
+    files = [ln.split(" ")[1:] for ln in out.splitlines() if ln.startswith("file ")]
+    MODEL = os.path.basename(large)
+    TOKENIZER_URL, TOKENIZER, _ = next(f for f in files if f[1] != MODEL)
 
 
 class Fake(http.server.ThreadingHTTPServer):
@@ -126,7 +128,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def run_script(script, folder, endpoint):
     env = dict(os.environ, HF_ENDPOINT=endpoint, HF_TOKEN="test-token")
     if script == "start.sh":
-        cmd = [shutil.which("bash") or "bash", "start.sh"]
+        # --help goes to the server, which exits at once instead of loading the model
+        cmd = [shutil.which("bash") or "bash", "start.sh", "--help"]
     else:
         cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "start.ps1",
                "-DownloadOnly"]
@@ -135,12 +138,15 @@ def run_script(script, folder, endpoint):
     return p.returncode, p.stdout + p.stderr
 
 
-def folder_for(large, script, link=os.link, setting="model=1.5B", listed=LIST_TEXT):
+def folder_for(large, script, link=os.link, setting="model=1.5B", listed=None):
     # beside FILE: a hard link needs the same drive
     d = tempfile.mkdtemp(prefix="stvv-dl-", dir=os.path.dirname(os.path.abspath(large)))
-    shutil.copy(os.path.join(ROOT, "scripts", script), d)
+    shutil.copy(os.path.join(INST, script), d)
+    os.makedirs(os.path.join(d, "bin"))
+    for name in os.listdir(os.path.join(INST, "bin")):
+        os.link(os.path.join(INST, "bin", name), os.path.join(d, "bin", name))
     with open(os.path.join(d, "models.txt"), "w", newline="\n") as f:
-        f.write(listed)
+        f.write(LIST_TEXT if listed is None else listed)  # LIST_TEXT is set after import
     with open(os.path.join(d, "settings.txt"), "w") as f:
         f.write(setting + "\n")
     os.makedirs(os.path.join(d, "models"))
@@ -148,11 +154,13 @@ def folder_for(large, script, link=os.link, setting="model=1.5B", listed=LIST_TE
     return d
 
 
-def changed(row, field, value):
-    """LIST_TEXT with field (4 rev, 6 bytes; 1-based) of row's line set to value."""
-    old = next(ln for ln in LIST_TEXT.splitlines() if ln.split() == row)
-    new = " ".join(value if i == field - 1 else v for i, v in enumerate(row))
-    return LIST_TEXT.replace(old, new)
+def changed(name, old, new):
+    """LIST_TEXT with the word old set to new in the row whose path ends in name."""
+    lines = LIST_TEXT.split("\n")
+    i = next(i for i, ln in enumerate(lines)
+             if not ln.startswith("#") and re.search(rf"[\s/]{re.escape(name)}\s", ln))
+    lines[i] = re.sub(rf"(?<!\S){re.escape(old)}(?!\S)", new, lines[i], count=1)
+    return "\n".join(lines)
 
 
 def check_list(models, large, script, fake, port):
@@ -160,16 +168,18 @@ def check_list(models, large, script, fake, port):
     endpoint = f"http://127.0.0.1:{port}"
     rev = "0" * 40
     fake.mode = "429"  # records the path asked for, sends nothing
-    d = folder_for(large, script, listed=changed(TOKENIZER_ROW, 4, rev))
+    path = TOKENIZER_URL.split("://", 1)[1].split("/", 1)[1]  # repo/resolve/rev/path
+    old = path.split("/resolve/", 1)[1].split("/", 1)[0]
+    d = folder_for(large, script, listed=changed(TOKENIZER, old, rev))
     try:
         rc1, _ = run_script(script, d, endpoint)
     finally:
         shutil.rmtree(d, ignore_errors=True)
-    want = f"/{TOKENIZER_ROW[2]}/resolve/{rev}/{TOKENIZER_ROW[4]}"
+    want = "/" + path.replace(f"/resolve/{old}/", f"/resolve/{rev}/", 1)
     asked = [r[0] for r in fake.requests]
     fake.requests.clear()
     size = os.path.getsize(large) + 1
-    d = folder_for(large, script, listed=changed(MODEL_ROW, 6, str(size)))
+    d = folder_for(large, script, listed=changed(MODEL, str(size - 1), str(size)))
     try:
         os.link(os.path.abspath(os.path.join(models, TOKENIZER)), os.path.join(d, "models", TOKENIZER))
         rc2, out2 = run_script(script, d, endpoint)
@@ -230,11 +240,13 @@ def check(models, large, script, fake, port, mode):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--install", required=True)
     ap.add_argument("--models", required=True)
     ap.add_argument("--large", required=True)
     ap.add_argument("--script", choices=["start.sh", "start.ps1"], default="start.sh")
     ap.add_argument("--mode", choices=MODES)
     a = ap.parse_args()
+    learn(a.install, a.large)
     fake = Fake(a.models)
     port = fake.server_address[1]
     threading.Thread(target=fake.serve_forever, daemon=True).start()
