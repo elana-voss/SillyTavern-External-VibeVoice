@@ -92,8 +92,14 @@ The server has no password. Any device that can reach the port can use it.
 ## Voices
 
 With the 1.5B model, every `.wav` file in the `voices` folder is a voice,
-named after the file. Four starter voices come with it: two women and two
-men from the VCTK corpus (credits in `voices/CREDITS.txt`).
+named after the file. Sixteen starter voices come with it: eight women and
+eight men from the [CSTR VCTK Corpus](https://doi.org/10.7488/ds/2645)
+(CC BY 4.0, credits in `voices/CREDITS.txt`), each named with its speaker
+id and accent, such as `VCTK-p341-woman-American` or
+`VCTK-p284-man-Scottish`. The corpus holds 110 English speakers with
+various accents: for more voices, download recordings of other speakers
+from there and add them as below (`tools/make_voices.py` makes the starter
+voices from the corpus's FLAC files).
 
 To add your own voice, use Add voice in the extension, which takes WAV, MP3
 and what your browser can play (it converts the file to WAV before
@@ -168,8 +174,8 @@ request over 64 MB), 500 or 503.
 
 | Request | Answer |
 |---|---|
-| `GET /status` | `{"model": "1.5B", "voices": 4, "uploads": true, "max_request_bytes": 67108864, "max_waiting_renders": 3, "max_voice_seconds": 60, "max_name_chars": 64}`: the largest request in bytes, the renders that may wait, the longest added voice in seconds, the longest voice name |
-| `GET /voices` | `[{"name": "VCTK-p225-woman", "voice_id": "VCTK-p225-woman"}, ...]` |
+| `GET /status` | `{"model": "1.5B", "voices": 16, "uploads": true, "max_request_bytes": 67108864, "max_waiting_renders": 3, "max_voice_seconds": 60, "max_name_chars": 64}`: the largest request in bytes, the renders that may wait, the longest added voice in seconds, the longest voice name |
+| `GET /voices` | `[{"name": "VCTK-p231-woman-English", "voice_id": "VCTK-p231-woman-English"}, ...]` |
 | `POST /render`, JSON `{"text": "...", "voice": "<voice_id>"}` | `audio/wav` |
 | `POST /voices`, multipart form: field `name`, file `file` (WAV) | 201 `{"name": "...", "voice_id": "..."}` |
 
@@ -184,7 +190,7 @@ name exists. Example:
 
 ```
 curl -X POST http://127.0.0.1:8095/render -H "Content-Type: application/json" \
-     -d '{"text": "Hello there.", "voice": "VCTK-p226-man"}' -o hello.wav
+     -d '{"text": "Hello there.", "voice": "VCTK-p284-man-Scottish"}' -o hello.wav
 curl -F name=Alice -F file=@alice.wav http://127.0.0.1:8095/voices
 ```
 

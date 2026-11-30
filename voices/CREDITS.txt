@@ -1,7 +1,23 @@
-The four starter voices (VCTK-p225-woman.wav, VCTK-p226-man.wav,
-VCTK-p294-woman.wav, VCTK-p311-man.wav) come from the CSTR VCTK Corpus,
-licensed under Creative Commons Attribution 4.0 International (CC BY 4.0,
+The sixteen starter voices come from the CSTR VCTK Corpus, licensed under
+Creative Commons Attribution 4.0 International (CC BY 4.0,
 https://creativecommons.org/licenses/by/4.0/):
+
+  VCTK-p341-woman-American.wav
+  VCTK-p323-woman-SouthAfrican.wav
+  VCTK-p310-woman-American.wav
+  VCTK-p306-woman-American.wav
+  VCTK-p300-woman-American.wav
+  VCTK-p267-woman-English.wav
+  VCTK-p240-woman-English.wav
+  VCTK-p231-woman-English.wav
+  VCTK-p360-man-American.wav
+  VCTK-p316-man-Canadian.wav
+  VCTK-p311-man-American.wav
+  VCTK-p286-man-English.wav
+  VCTK-p284-man-Scottish.wav
+  VCTK-p279-man-English.wav
+  VCTK-p258-man-English.wav
+  VCTK-p232-man-English.wav
 
   Yamagishi, Junichi; Veaux, Christophe; MacDonald, Kirsten (2019).
   CSTR VCTK Corpus: English Multi-speaker Corpus for CSTR Voice Cloning
@@ -9,5 +25,9 @@ https://creativecommons.org/licenses/by/4.0/):
   https://doi.org/10.7488/ds/2645
   https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928
 
-Changes: for each speaker, a few utterances were joined to about 10 to 12
-seconds and converted from FLAC to 24 kHz mono 16-bit WAV.
+Changes: for each speaker, utterances from number 003 up (mic1 FLAC files)
+were converted to 24 kHz mono 16-bit, each trimmed of its leading and
+trailing silence, and joined with 0.6 seconds of silence between them to
+about 30 seconds, saved as WAV. The file names add the speaker's gender and
+the accent given in the corpus's speaker-info.txt. tools/make_voices.py
+makes them.
