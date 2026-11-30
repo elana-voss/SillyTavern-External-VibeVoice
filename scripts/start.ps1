@@ -1,7 +1,7 @@
 # start.ps1 - run by start.bat: asks for the model at the first start
 # (remembered in settings.txt); at a later start it names the model and for
 # 5 seconds the other model's number (1 or 2) switches to it and saves that
-# (no wait with -DownloadOnly or redirected input or output). Then it downloads what that model needs
+# (where settings.txt cannot be saved, for this start only; no wait with -DownloadOnly or redirected input or output). Then it downloads what that model needs
 # (models.txt lists it) into models\ with curl.exe: each file to <file>.part, resumed where it stopped
 # (-C -), renamed when complete, with a bar showing percent and time left.
 # HF_TOKEN, when set, is sent as "Authorization: Bearer"; HF_ENDPOINT
@@ -94,9 +94,9 @@ if (-not $asked -and -not $DownloadOnly -and -not [Console]::IsInputRedirected -
     while ($clock.Elapsed.TotalSeconds -lt 5) {
         if (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 50; continue }
         if ([string][Console]::ReadKey($true).KeyChar -eq $key) {  # any other key is ignored
-            Set-Model $settings $other
             $model = $other
-            Write-Host "Saved in settings.txt: $model from now on."
+            try { Set-Model $settings $other; Write-Host "Saved in settings.txt: $model from now on." }
+            catch { Write-Host "Could not save settings.txt (read-only?): $model only this time." }
             break
         }
     }
